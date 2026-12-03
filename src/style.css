@@ -1,12 +1,11 @@
 /*
-  The whole site borrows from the machine on the home page: a violet desktop,
+  The whole site borrows from the machine on the home page: a warm beige desktop,
   a menu bar across the top, and inner pages that open as windows.
   Type is the system's own — New York for reading, San Francisco for chrome —
   so nothing has to load.
 */
 :root {
-  --desk:   #5a45d6;   /* desktop violet */
-  --desk-2: #4b37c4;   /* its dither partner */
+  --desk:   #e8e2d5;   /* the warm beige behind everything */
   --paper:  #ffffff;
   --ink:    #000000;
   --link:   #4326c9;
@@ -21,7 +20,11 @@
 
 html {
   min-height: 100%;
-  background: var(--desk) repeating-conic-gradient(var(--desk-2) 0 25%, var(--desk) 0 50%) 0 0 / 4px 4px;
+  background:
+    radial-gradient(circle at 30% 20%, rgba(255,255,255,0.4), transparent 60%),
+    radial-gradient(circle at 70% 80%, rgba(0,0,0,0.08), transparent 60%),
+    var(--desk);
+  background-attachment: fixed;
 }
 body {
   color: var(--ink);
@@ -56,15 +59,7 @@ body {
 .menubar a:focus-visible { outline-offset: -3px; }
 
 /* ---------- Home: the Mac fills the page ---------- */
-body.home {
-  overflow: hidden;
-  min-height: 100vh;
-  /* the Mac sits on its original warm backdrop, not the violet desktop */
-  background:
-    radial-gradient(circle at 30% 20%, rgba(255,255,255,0.4), transparent 60%),
-    radial-gradient(circle at 70% 80%, rgba(0,0,0,0.08), transparent 60%),
-    #e8e2d5;
-}
+body.home { overflow: hidden; }
 #mac-canvas {
   position: fixed;
   inset: var(--bar) 0 0 0;
