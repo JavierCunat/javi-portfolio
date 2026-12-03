@@ -7,12 +7,13 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
  * mountMac(container, options) — mounts the Macintosh scene
  * into `container`. Used by the home page.
  *
- * The desktop icons on the CRT are clickable: Projects, Read Me and Contact
- * each open their own window. Left alone, the screen drifts into a starfield.
+ * The desktop icons on the CRT are clickable: Projects, Apps, Read Me and
+ * Contact each open their own window. Left alone, the screen drifts into a starfield.
  *
  * options:
  *   projects: [{name, desc, logo?}] — overrides the Projects folder listing
  *   readme:   [string]        — overrides the Read Me lines ('*' prefix = heading)
+ *   apps:     [{name, lines, url?, note?, preview(ctx, t)}] — overrides the Apps folder
  *   contact:  [[label, text, url]] — overrides the Contact card rows
  *
  * returns { destroy }
@@ -201,13 +202,14 @@ export function mountMac(container, options = {}) {
   // Only the desktop icons and a window's close box respond to clicks.
   const FONT = '"Chicago", "Geneva", monospace';
   const ICON_X = SCREEN_W - 62;
-  const TRASH_Y = SCREEN_H - 66;
+  const TRASH_Y = SCREEN_H - 62;
   const WIN = { x: 18, y: 44, w: SCREEN_W - 126, h: SCREEN_H - 58 };
 
   const ITEMS = [
-    { id: 'projects', label: 'Projects', iconY: 62,  icon: drawFolderIcon, draw: drawProjects },
-    { id: 'readme',   label: 'Read Me',  iconY: 146, icon: drawDocIcon,    draw: drawReadMe },
-    { id: 'contact',  label: 'Contact',  iconY: 230, icon: drawCardIcon,   draw: drawContact },
+    { id: 'projects', label: 'Projects', iconY: 58,  icon: drawFolderIcon, draw: drawProjects },
+    { id: 'apps',     label: 'Apps',     iconY: 124, icon: drawFolderIcon, draw: drawApps },
+    { id: 'readme',   label: 'Read Me',  iconY: 190, icon: drawDocIcon,    draw: drawReadMe },
+    { id: 'contact',  label: 'Contact',  iconY: 256, icon: drawCardIcon,   draw: drawContact },
   ];
 
   let screenState = 'boot';      // 'boot' | 'desktop' | 'open' | 'stars'
@@ -467,11 +469,170 @@ export function mountMac(container, options = {}) {
     return row ? { url: row[2] } : null;
   }
 
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // ---------- APPS: a game-select screen ----------
+  // The Apps folder opens like the title menu of an old game: a list of
+  // "cartridges" on the left and, on the right, a little attract-mode
+  // animation for whichever one is selected. Each preview is drawn on a
+  // coarse grid of CELL-sized pixels by its `preview(ctx, t)` function.
+  const CELL = 4;
+  const PREVIEW = { x: WIN.x + 142, y: WIN.y + TITLE_H + 14, w: 232, h: 172 };
+  const cell = (ctx, gx, gy, w = 1, h = 1) =>
+    ctx.fillRect(PREVIEW.x + gx * CELL, PREVIEW.y + gy * CELL, w * CELL, h * CELL);
+  const sprite = (ctx, gx, gy, rows) => rows.forEach((row, j) => {
+    for (let i = 0; i < row.length; i++) if (row[i] === '#') cell(ctx, gx + i, gy + j);
+  });
+
+  // crosspost: one video fired at four platforms, over and over.
+  function previewCrosspost(ctx, t) {
+    const SHOT = 0.6;
+    const shots = Math.floor(t / SHOT);
+    const k = shots % 4;
+    const p = (t % SHOT) / SHOT;
+    const targets = ['IG', 'FB', 'TT', 'YT'];
+    ctx.fillStyle = '#fff';
+    // the video: a block with a play triangle knocked out of it
+    cell(ctx, 4, 17, 9, 9);
+    ctx.fillStyle = '#000';
+    sprite(ctx, 7, 19, ['#', '##', '###', '##', '#']);
+    // the four platforms
+    targets.forEach((name, i) => {
+      const gy = 3 + i * 10;
+      const hit = i === k && p > 0.8;
+      ctx.fillStyle = '#fff';
+      cell(ctx, 42, gy, 12, 7);
+      if (!hit) { ctx.fillStyle = '#000'; cell(ctx, 43, gy + 1, 10, 5); }
+      ctx.fillStyle = hit ? '#000' : '#fff';
+      ctx.font = `bold 13px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(name, PREVIEW.x + 48 * CELL, PREVIEW.y + (gy + 5) * CELL - 1);
+      ctx.textAlign = 'left';
+    });
+    // the shot in flight
+    if (p <= 0.8) {
+      const q = p / 0.8;
+      const gx = 14 + (41 - 14) * q;
+      const gy = 21 + ((3 + k * 10 + 3) - 21) * q;
+      ctx.fillStyle = '#fff';
+      cell(ctx, Math.round(gx) - 2, Math.round(gy), 3, 1);
+    }
+    ctx.fillStyle = '#fff';
+    ctx.font = `11px ${FONT}`;
+    ctx.fillText(`POSTED ${String(shots).padStart(4, '0')}`, PREVIEW.x + 10, PREVIEW.y + PREVIEW.h - 9);
+  }
+
+  // shark tank tracker: a fin doing laps while the verdicts tick by.
+  function previewSharkTank(ctx, t) {
+    const WATER = 24;
+    ctx.fillStyle = '#fff';
+    for (let gx = 0; gx < PREVIEW.w / CELL; gx++) {
+      const up = (gx + Math.floor(t * 5)) % 8 < 4;
+      cell(ctx, gx, WATER + (up ? 0 : 1));
+      if ((gx * 7 + Math.floor(t * 2)) % 11 === 0) cell(ctx, gx, WATER + 5 + (gx % 3) * 3);
+    }
+    const lap = (t * 9) % 78;
+    const fin = ['.....#', '....##', '...###', '..####', '.#####', '######', '######'];
+    const gx = Math.round(lap) - 10;
+    sprite(ctx, gx, WATER - 7, fin);
+    ctx.fillStyle = '#000';
+    cell(ctx, gx, WATER, 6, 2);            // the fin cuts a gap in the waterline
+    ctx.fillStyle = '#fff';
+    ctx.font = `bold 12px ${FONT}`;
+    ctx.fillText('WHERE ARE THEY NOW?', PREVIEW.x + 10, PREVIEW.y + 20);
+    const verdicts = ['STILL IN BUSINESS', 'ACQUIRED', 'CLOSED', 'NO DEAL, DOING FINE'];
+    ctx.font = `11px ${FONT}`;
+    const blink = Math.floor(t * 2) % 2 ? '_' : ' ';
+    ctx.fillText(`> ${verdicts[Math.floor(t / 1.6) % verdicts.length]}${blink}`, PREVIEW.x + 10, PREVIEW.y + PREVIEW.h - 9);
+  }
+
+  const APPS = options.apps || [
+    {
+      name: 'crosspost',
+      lines: ['one video in, four platforms out:', 'reels, facebook, tiktok, shorts.'],
+      note: 'runs on my laptop, no public link',
+      preview: previewCrosspost,
+    },
+    {
+      name: 'shark tank tracker',
+      lines: ['every shark tank company, and', 'what happened to it after the show.'],
+      url: 'https://shark-tank-tracker-orcin.vercel.app',
+      preview: previewSharkTank,
+    },
+  ];
+  let appSel = 0;
+  let appT = 0;          // seconds the selected preview has been playing
+  let appAuto = true;    // cycle through the list until someone picks one
+  const appRowY = (i) => WIN.y + TITLE_H + 50 + i * 30;   // text baseline of row i
+
+  function drawApps(ctx, x, y, w) {
+    const h = WIN.h - TITLE_H;
+    ctx.fillStyle = '#000';
+    ctx.fillRect(x + 1, y + 1, w - 2, h - 2);
+
+    // the list
+    ctx.fillStyle = '#fff';
+    ctx.font = `11px ${FONT}`;
+    ctx.fillText('SELECT', x + 14, y + 22);
+    APPS.forEach((app, i) => {
+      const rowY = appRowY(i);
+      const on = i === appSel;
+      if (on) {
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(x + 8, rowY - 14, 124, 20);
+      }
+      ctx.fillStyle = on ? '#000' : '#fff';
+      ctx.font = `bold 11px ${FONT}`;
+      const words = app.name.length > 15 ? app.name.replace(/\s+\S+$/, '') : app.name;
+      ctx.fillText(words.toUpperCase(), x + 14, rowY);
+    });
+
+    // the preview "screen"
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(PREVIEW.x - 3, PREVIEW.y - 3, PREVIEW.w + 6, PREVIEW.h + 6);
+    const app = APPS[appSel];
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(PREVIEW.x, PREVIEW.y, PREVIEW.w, PREVIEW.h);
+    ctx.clip();
+    app.preview(ctx, reduceMotion ? 1.1 : appT);
+    ctx.restore();
+
+    // what it is
+    const ty = PREVIEW.y + PREVIEW.h + 26;
+    ctx.fillStyle = '#fff';
+    ctx.font = `bold 14px ${FONT}`;
+    ctx.fillText(app.name, x + 14, ty);
+    ctx.font = `12px ${FONT}`;
+    app.lines.forEach((line, i) => ctx.fillText(line, x + 14, ty + 20 + i * 16));
+    const flash = reduceMotion || Math.floor(appT * 1.5) % 2 === 0;
+    if (app.url) {
+      if (flash) {
+        ctx.font = `bold 12px ${FONT}`;
+        ctx.fillText('CLICK THE PREVIEW TO PLAY', x + 14, ty + 62);
+      }
+    } else if (app.note) {
+      ctx.fillText(app.note, x + 14, ty + 62);
+    }
+  }
+
+  // What a click inside the Apps window would do.
+  function appTargetAt(pt) {
+    if (screenState !== 'open' || current.id !== 'apps' || openT < 1) return null;
+    const i = APPS.findIndex((_, i) =>
+      pt.x > WIN.x + 6 && pt.x < WIN.x + 136 && pt.y > appRowY(i) - 18 && pt.y <= appRowY(i) + 12);
+    if (i >= 0 && i !== appSel) return { app: i };
+    const url = APPS[appSel].url;
+    if (url && pt.x > PREVIEW.x && pt.x < PREVIEW.x + PREVIEW.w &&
+        pt.y > PREVIEW.y && pt.y < PREVIEW.y + PREVIEW.h) return { url };
+    return null;
+  }
+
   // Screensaver: a warp starfield, in the spirit of After Dark. The Trash
   // opens it, and it also kicks in after a while without a click on the
   // glass; any click there wakes it.
   const SCREENSAVER_AFTER = 75;   // seconds
-  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const STARS = Array.from({ length: 90 }, () => ({
     x: Math.random() * 2 - 1, y: Math.random() * 2 - 1, z: Math.random(),
   }));
@@ -564,7 +725,7 @@ export function mountMac(container, options = {}) {
   function iconAt(pt) {
     if (!pt) return null;
     return ITEMS.find(it => it.icon &&
-      Math.abs(pt.x - ICON_X) < 44 && pt.y > it.iconY - 26 && pt.y < it.iconY + 44) || null;
+      Math.abs(pt.x - ICON_X) < 44 && pt.y > it.iconY - 24 && pt.y < it.iconY + 42) || null;
   }
 
   // What a click at this point of the glass would do: an ITEM to open,
@@ -576,9 +737,9 @@ export function mountMac(container, options = {}) {
     if (!pt) return null;
     if (screenState === 'open' && openT >= 1 &&
         pt.x > WIN.x - 6 && pt.x < WIN.x + 44 && pt.y > WIN.y - 8 && pt.y < WIN.y + 30) return 'close';
-    const link = contactLinkAt(pt);
+    const link = contactLinkAt(pt) || appTargetAt(pt);
     if (link) return link;
-    if (Math.abs(pt.x - ICON_X) < 44 && pt.y > TRASH_Y - 26 && pt.y < TRASH_Y + 44) return 'stars';
+    if (Math.abs(pt.x - ICON_X) < 44 && pt.y > TRASH_Y - 24 && pt.y < TRASH_Y + 42) return 'stars';
     return iconAt(pt);
   }
 
@@ -590,7 +751,13 @@ export function mountMac(container, options = {}) {
     idleT = 0;
     if (target === 'wake') { screenState = current ? 'open' : 'desktop'; return; }
     if (target === 'stars') { screenState = 'stars'; return; }   // the Trash
-    if (target.url) {                                            // a Contact row
+    if (target.app !== undefined) {                              // pick a game in Apps
+      appSel = target.app;
+      appT = 0;
+      appAuto = false;
+      return;
+    }
+    if (target.url) {                                            // a Contact row, or an app's preview
       if (target.url.startsWith('mailto:')) window.location.href = target.url;
       else window.open(target.url, '_blank', 'noopener');
       return;
@@ -604,6 +771,7 @@ export function mountMac(container, options = {}) {
     current = target;
     screenState = 'open';
     openT = 0;
+    appT = 0;
   }
 
   function pointerToNDC(e, rect) {
@@ -693,6 +861,10 @@ export function mountMac(container, options = {}) {
       if (bootT >= 1.2) screenState = 'desktop';
     }
     if (screenState === 'open' && openT < 1) openT = Math.min(1, openT + dt * 2.6);
+    if (screenState === 'open' && current.id === 'apps' && openT >= 1) {
+      appT += dt;
+      if (appAuto && !reduceMotion && appT > 6) { appSel = (appSel + 1) % APPS.length; appT = 0; }
+    }
     if (!reduceMotion && (screenState === 'desktop' || screenState === 'open')) {
       idleT += dt;
       if (idleT > SCREENSAVER_AFTER) screenState = 'stars';
