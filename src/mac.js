@@ -173,6 +173,20 @@ export function mountMac(container, options = {}) {
       screenMesh = found;
       registerInteractable(found, clickScreen, screenTarget);
     }
+    // The model's bounding box includes the mouse and its cable, so the Mac
+    // itself sits left of the origin. Orbit and zoom around the middle of the
+    // glass instead, so zooming in lands dead-centre on the screen.
+    if (found) {
+      macGroup.updateMatrixWorld(true);
+      const glass = new THREE.Box3().setFromObject(found);
+      const c = glass.getCenter(new THREE.Vector3());
+      c.y -= glass.getSize(new THREE.Vector3()).y * 0.085;   // the visible glass sits a touch low in its mesh
+      const shift = new THREE.Vector3(c.x - TARGET.x, c.y - TARGET.y, 0);
+      TARGET.add(shift);
+      camera.position.add(shift);
+      controls.target.copy(TARGET);
+      controls.update();
+    }
     modelReady = true;   // start the boot sequence now that there's a screen to show it on
   });
 
@@ -182,6 +196,7 @@ export function mountMac(container, options = {}) {
   // Only the desktop icons and a window's close box respond to clicks.
   const FONT = '"Chicago", "Geneva", monospace';
   const ICON_X = SCREEN_W - 62;
+  const TRASH_Y = SCREEN_H - 66;
   const WIN = { x: 18, y: 44, w: SCREEN_W - 126, h: SCREEN_H - 58 };
 
   const ITEMS = [
@@ -283,8 +298,8 @@ export function mountMac(container, options = {}) {
       it.icon(ctx, ICON_X, it.iconY, sel ? '#fff' : '#000', sel ? '#000' : '#fff');
       drawIconLabel(ctx, ICON_X, it.iconY, it.label, sel);
     }
-    drawTrash(ctx, ICON_X, SCREEN_H - 66);
-    drawIconLabel(ctx, ICON_X, SCREEN_H - 66, 'Trash', false);
+    drawTrash(ctx, ICON_X, TRASH_Y);
+    drawIconLabel(ctx, ICON_X, TRASH_Y, 'Trash', false);
   }
 
   function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
@@ -417,8 +432,9 @@ export function mountMac(container, options = {}) {
     ctx.fillText('real links are on the contact page.', x + 16, y + 56 + rows.length * 34 + 8);
   }
 
-  // Screensaver: a warp starfield, in the spirit of After Dark. Kicks in
-  // after a while without a click on the glass; any click there wakes it.
+  // Screensaver: a warp starfield, in the spirit of After Dark. The Trash
+  // opens it, and it also kicks in after a while without a click on the
+  // glass; any click there wakes it.
   const SCREENSAVER_AFTER = 75;   // seconds
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const STARS = Array.from({ length: 90 }, () => ({
@@ -525,6 +541,7 @@ export function mountMac(container, options = {}) {
     if (!pt) return null;
     if (screenState === 'open' && openT >= 1 &&
         pt.x > WIN.x - 6 && pt.x < WIN.x + 44 && pt.y > WIN.y - 8 && pt.y < WIN.y + 30) return 'close';
+    if (Math.abs(pt.x - ICON_X) < 44 && pt.y > TRASH_Y - 26 && pt.y < TRASH_Y + 44) return 'stars';
     return iconAt(pt);
   }
 
@@ -535,6 +552,7 @@ export function mountMac(container, options = {}) {
     if (!target) return;
     idleT = 0;
     if (target === 'wake') { screenState = current ? 'open' : 'desktop'; return; }
+    if (target === 'stars') { screenState = 'stars'; return; }   // the Trash
     document.getElementById('hint')?.classList.add('hidden');
     if (target === 'close' || target === current) {   // close box, or its own icon again
       screenState = 'desktop';
