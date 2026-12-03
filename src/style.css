@@ -56,7 +56,15 @@ body {
 .menubar a:focus-visible { outline-offset: -3px; }
 
 /* ---------- Home: the Mac fills the page ---------- */
-body.home { overflow: hidden; }
+body.home {
+  overflow: hidden;
+  min-height: 100vh;
+  /* the Mac sits on its original warm backdrop, not the violet desktop */
+  background:
+    radial-gradient(circle at 30% 20%, rgba(255,255,255,0.4), transparent 60%),
+    radial-gradient(circle at 70% 80%, rgba(0,0,0,0.08), transparent 60%),
+    #e8e2d5;
+}
 #mac-canvas {
   position: fixed;
   inset: var(--bar) 0 0 0;

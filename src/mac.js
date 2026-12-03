@@ -2,10 +2,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { buildRoom, buildDesk } from './room.js';
 
 /**
- * mountMac(container, options) — mounts the full Macintosh-in-a-room scene
+ * mountMac(container, options) — mounts the Macintosh scene
  * into `container`. Used by the home page.
  *
  * The desktop icons on the CRT are clickable: Projects, Read Me and Contact
@@ -77,9 +76,15 @@ export function mountMac(container, options = {}) {
   rim.position.set(-2, 1.5, -2);
   scene.add(rim);
 
-  // ---------- ROOM ----------
-  scene.add(buildRoom({ walls: false }));
-  scene.add(buildDesk());
+  // ---------- GROUND ----------
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(20, 20),
+    new THREE.MeshStandardMaterial({ color: 0xc4b89a, roughness: 0.9 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.5;
+  ground.receiveShadow = true;
+  scene.add(ground);
 
   // ---------- MAC GROUP ----------
   const macGroup = new THREE.Group();
