@@ -11,7 +11,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
  * each open their own window. Left alone, the screen drifts into a starfield.
  *
  * options:
- *   projects: [{name, desc}]  — overrides the Projects folder listing
+ *   projects: [{name, desc, logo?}] — overrides the Projects folder listing
  *   readme:   [string]        — overrides the Read Me lines ('*' prefix = heading)
  *   contact:  [[label, text, url]] — overrides the Contact card rows
  *
@@ -19,12 +19,12 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
  */
 export function mountMac(container, options = {}) {
   const PROJECTS = options.projects || [
-    { name: 'aws · 2026',        desc: 'ebs snapshots, instant access' },
-    { name: 'salesforce · 2026', desc: 'networking policy hydration tool' },
-    { name: 'proxi healthcare',  desc: 'referral SaaS, $3k MRR' },
-    { name: 'cryptokids',        desc: 'closing the digital divide' },
-    { name: 'amazon ads · 23-25', desc: 'bedrock LLM tool, adgraph pipelines' },
-    { name: 'codepath',          desc: 'android / kotlin TA' },
+    { name: 'aws · 2026',        desc: 'ebs snapshots, instant access', logo: 'aws' },
+    { name: 'salesforce · 2026', desc: 'networking policy hydration tool', logo: 'salesforce' },
+    { name: 'proxi healthcare',  desc: 'referral SaaS, $3k MRR', logo: 'proxi' },
+    { name: 'cryptokids',        desc: 'closing the digital divide', logo: 'cryptokids' },
+    { name: 'amazon ads · 23-25', desc: 'bedrock LLM tool, adgraph pipelines', logo: 'amazon' },
+    { name: 'codepath',          desc: 'android / kotlin TA', logo: 'codepath' },
   ];
 
   // ---------- SCENE SETUP ----------
@@ -364,16 +364,33 @@ export function mountMac(container, options = {}) {
     ctx.beginPath(); ctx.moveTo(x, y + 26); ctx.lineTo(x + w, y + 26); ctx.stroke();
   }
 
+  // Company logos for the Projects rows, loaded from /logos/<name>.png.
+  // Rows without one (or whose image hasn't arrived yet) get a document icon.
+  const logoImages = {};
+  for (const p of PROJECTS) {
+    if (!p.logo || logoImages[p.logo]) continue;
+    const img = new Image();
+    img.src = `/logos/${p.logo}.png`;
+    logoImages[p.logo] = img;
+  }
+  function drawLogo(ctx, img, x, y, boxW, boxH) {
+    const s = Math.min(boxW / img.naturalWidth, boxH / img.naturalHeight);
+    const w = img.naturalWidth * s, h = img.naturalHeight * s;
+    ctx.drawImage(img, x + (boxW - w) / 2, y + (boxH - h) / 2, w, h);
+  }
+
   function drawProjects(ctx, x, y, w) {
     drawInfoStrip(ctx, x, y, w, `${PROJECTS.length} items`);
     PROJECTS.forEach((p, i) => {
       const rowY = y + 52 + i * 41;
-      drawDocIcon2(ctx, x + 14, rowY - 13);
+      const img = p.logo && logoImages[p.logo];
+      if (img && img.complete && img.naturalWidth) drawLogo(ctx, img, x + 10, rowY - 15, 44, 28);
+      else drawDocIcon2(ctx, x + 23, rowY - 13);
       ctx.fillStyle = '#000';
       ctx.font = `bold 13px ${FONT}`;
-      ctx.fillText(p.name, x + 44, rowY - 2);
+      ctx.fillText(p.name, x + 64, rowY - 2);
       ctx.font = `12px ${FONT}`;
-      ctx.fillText(p.desc, x + 44, rowY + 13);
+      ctx.fillText(p.desc, x + 64, rowY + 13);
     });
   }
   function drawDocIcon2(ctx, x, y) {
