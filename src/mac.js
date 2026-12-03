@@ -19,12 +19,12 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
  */
 export function mountMac(container, options = {}) {
   const PROJECTS = options.projects || [
-    { name: 'aws · 2026',        desc: 'ebs snapshots, instant access', logo: 'aws' },
-    { name: 'salesforce · 2026', desc: 'networking policy hydration tool', logo: 'salesforce' },
-    { name: 'proxi healthcare',  desc: 'referral SaaS, $3k MRR', logo: 'proxi' },
-    { name: 'cryptokids',        desc: 'closing the digital divide', logo: 'cryptokids' },
-    { name: 'amazon ads · 23-25', desc: 'bedrock LLM tool, adgraph pipelines', logo: 'amazon' },
-    { name: 'codepath',          desc: 'android / kotlin TA', logo: 'codepath' },
+    { name: 'aws · 26',              desc: 'ebs snapshots, instant access',       logo: 'aws' },
+    { name: 'salesforce · 26',       desc: 'networking policy hydration tool',    logo: 'salesforce' },
+    { name: 'amazon ads · 23-25',    desc: 'bedrock LLM tool, adgraph pipelines', logo: 'amazon' },
+    { name: 'codepath · 25',         desc: 'android / kotlin TA',                 logo: 'codepath' },
+    { name: 'proxi healthcare · 25', desc: 'referral SaaS, $3k MRR',              logo: 'proxi' },
+    { name: 'cryptokids · 22-now',   desc: 'closing the digital divide',          logo: 'cryptokids' },
   ];
 
   // ---------- SCENE SETUP ----------
