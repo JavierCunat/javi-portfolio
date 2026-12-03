@@ -8,8 +8,8 @@ import { buildRoom, buildDesk } from './room.js';
  * mountMac(container, options) — mounts the full Macintosh-in-a-room scene
  * into `container`. Used by the home page.
  *
- * Clicking the CRT cycles through a shuffled set of things: the Projects
- * folder, a Read Me, a Contact card and a starfield screensaver.
+ * The desktop icons on the CRT are clickable: Projects, Read Me and Contact
+ * each open their own window. Left alone, the screen drifts into a starfield.
  *
  * options:
  *   projects: [{name, desc}]  — overrides the Projects folder listing
@@ -78,7 +78,7 @@ export function mountMac(container, options = {}) {
   scene.add(rim);
 
   // ---------- ROOM ----------
-  scene.add(buildRoom());
+  scene.add(buildRoom({ walls: false }));
   scene.add(buildDesk());
 
   // ---------- MAC GROUP ----------
@@ -89,8 +89,8 @@ export function mountMac(container, options = {}) {
   // each clickable thing here with a handler — a single click-ray picks the
   // nearest one. e.g. registerInteractable(deskLampMesh, () => toggleLamp())
   const interactables = [];
-  function registerInteractable(object, onClick) {
-    interactables.push({ object, onClick });
+  function registerInteractable(object, onClick, isActive) {
+    interactables.push({ object, onClick, isActive });
   }
 
   // ---------- CRT canvas texture ----------
@@ -171,15 +171,15 @@ export function mountMac(container, options = {}) {
     if (found) {
       found.material = screenMat;
       screenMesh = found;
-      registerInteractable(found, clickScreen);
+      registerInteractable(found, clickScreen, screenTarget);
     }
+    modelReady = true;   // start the boot sequence now that there's a screen to show it on
   });
 
   // ---------- CRT DRAWING ----------
   // The screen is a tiny state machine:
-  //   boot → desktop → (click) → one of ITEMS → (click) → the next one → …
-  // Each visit shuffles the order, and after every item has been shown once
-  // the next click drops back to the bare desktop and reshuffles.
+  //   boot → desktop ⇄ open (one of ITEMS)   …and 'stars' after sitting idle.
+  // Only the desktop icons and a window's close box respond to clicks.
   const FONT = '"Chicago", "Geneva", monospace';
   const ICON_X = SCREEN_W - 62;
   const WIN = { x: 18, y: 44, w: SCREEN_W - 126, h: SCREEN_H - 58 };
@@ -188,32 +188,14 @@ export function mountMac(container, options = {}) {
     { id: 'projects', label: 'Projects', iconY: 62,  icon: drawFolderIcon, draw: drawProjects },
     { id: 'readme',   label: 'Read Me',  iconY: 146, icon: drawDocIcon,    draw: drawReadMe },
     { id: 'contact',  label: 'Contact',  iconY: 230, icon: drawCardIcon,   draw: drawContact },
-    { id: 'stars',    label: null,       iconY: null, icon: null,          draw: null },   // screensaver
-  ].filter(it => it.id !== 'stars' ||
-    !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  ];
 
-  let screenState = 'boot';      // 'boot' | 'desktop' | 'open'
+  let screenState = 'boot';      // 'boot' | 'desktop' | 'open' | 'stars'
   let current = null;            // the open ITEM, when screenState === 'open'
   let openT = 0;                 // 0 → 1 window zoom animation
   let bootT = 0;
-  let queue = [];
-  let lastShown = null;
-
-  function shuffled(list) {
-    const a = list.slice();
-    for (let i = a.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [a[i], a[j]] = [a[j], a[i]];
-    }
-    return a;
-  }
-  function refillQueue() {
-    queue = shuffled(ITEMS);
-    // never start a new round with the thing that was just on screen
-    if (queue[0] === lastShown) queue.push(queue.shift());
-  }
-  refillQueue();
-
+  let modelReady = false;
+  let idleT = 0;                 // seconds since the last click on the glass
   function drawDither(ctx, x, y, w, h) {
     ctx.fillStyle = '#fff';
     ctx.fillRect(x, y, w, h);
@@ -435,7 +417,10 @@ export function mountMac(container, options = {}) {
     ctx.fillText('real links are on the contact page.', x + 16, y + 56 + rows.length * 34 + 8);
   }
 
-  // Screensaver: a warp starfield, in the spirit of After Dark.
+  // Screensaver: a warp starfield, in the spirit of After Dark. Kicks in
+  // after a while without a click on the glass; any click there wakes it.
+  const SCREENSAVER_AFTER = 75;   // seconds
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const STARS = Array.from({ length: 90 }, () => ({
     x: Math.random() * 2 - 1, y: Math.random() * 2 - 1, z: Math.random(),
   }));
@@ -482,7 +467,7 @@ export function mountMac(container, options = {}) {
 
     if (screenState === 'boot') {
       drawBoot(sctx, bootT);
-    } else if (screenState === 'open' && current.id === 'stars') {
+    } else if (screenState === 'stars') {
       drawStars(sctx, dt);
     } else {
       drawDesktop(sctx);
@@ -531,33 +516,32 @@ export function mountMac(container, options = {}) {
       Math.abs(pt.x - ICON_X) < 44 && pt.y > it.iconY - 26 && pt.y < it.iconY + 44) || null;
   }
 
-  // The CRT's click behavior. Clicking a desktop icon opens that thing;
-  // clicking anywhere else on the glass shows whatever is next in the shuffle,
-  // so it's never the same thing twice in a row.
+  // What a click at this point of the glass would do: an ITEM to open,
+  // 'close', 'wake', or null for nothing.
+  function screenTarget(hit) {
+    if (screenState === 'boot') return null;
+    if (screenState === 'stars') return 'wake';
+    const pt = screenPoint(hit);
+    if (!pt) return null;
+    if (screenState === 'open' && openT >= 1 &&
+        pt.x > WIN.x - 6 && pt.x < WIN.x + 44 && pt.y > WIN.y - 8 && pt.y < WIN.y + 30) return 'close';
+    return iconAt(pt);
+  }
+
+  // The CRT's click behavior. Only the desktop icons open things; the rest
+  // of the glass (and the rest of the Mac) does nothing.
   function clickScreen(hit) {
-    if (screenState === 'boot') return;
+    const target = screenTarget(hit);
+    if (!target) return;
+    idleT = 0;
+    if (target === 'wake') { screenState = current ? 'open' : 'desktop'; return; }
     document.getElementById('hint')?.classList.add('hidden');
-
-    const starsUp = screenState === 'open' && current.id === 'stars';
-    const icon = starsUp ? null : iconAt(screenPoint(hit));
-    if (icon && icon !== current) {
-      queue = queue.filter(it => it !== icon);
-      current = icon;
-      lastShown = icon;
-      screenState = 'open';
-      openT = 0;
-      return;
-    }
-
-    if (queue.length === 0) {
-      // been through everything — back to the bare desktop, new order next time
+    if (target === 'close' || target === current) {   // close box, or its own icon again
       screenState = 'desktop';
       current = null;
-      refillQueue();
       return;
     }
-    current = queue.shift();
-    lastShown = current;
+    current = target;
     screenState = 'open';
     openT = 0;
   }
@@ -579,7 +563,7 @@ export function mountMac(container, options = {}) {
       const hits = raycaster.intersectObject(it.object, true);
       if (hits.length && hits[0].distance < bestDist) {
         bestDist = hits[0].distance;
-        best = { onClick: it.onClick, hit: hits[0] };
+        best = { onClick: it.onClick, isActive: it.isActive, hit: hits[0] };
       }
     }
     return best;
@@ -615,7 +599,9 @@ export function mountMac(container, options = {}) {
     if (hit) hit.onClick(hit.hit);
   }
   function onMove(e) {
-    document.body.style.cursor = pickInteractable(e) ? 'pointer' : 'default';
+    const over = pickInteractable(e);
+    const active = over && (!over.isActive || over.isActive(over.hit));
+    document.body.style.cursor = active ? 'pointer' : 'default';
   }
 
   canvas.addEventListener('pointerdown', onPointerDown);
@@ -640,13 +626,17 @@ export function mountMac(container, options = {}) {
 
   function animate() {
     raf = requestAnimationFrame(animate);
-    const dt = clock.getDelta();
+    const dt = Math.min(clock.getDelta(), 0.1);   // a long frame (model parsing) shouldn't skip the boot
 
-    if (screenState === 'boot') {
+    if (screenState === 'boot' && modelReady) {
       bootT += dt * 0.5;
       if (bootT >= 1.2) screenState = 'desktop';
     }
     if (screenState === 'open' && openT < 1) openT = Math.min(1, openT + dt * 2.6);
+    if (!reduceMotion && (screenState === 'desktop' || screenState === 'open')) {
+      idleT += dt;
+      if (idleT > SCREENSAVER_AFTER) screenState = 'stars';
+    }
     drawScreen(dt);
 
     controls.update();   // applies damping/inertia

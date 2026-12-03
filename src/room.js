@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /**
- * buildRoom(opts) — a diorama-style room: floor + back wall + two side walls,
+ * buildRoom(opts) — a diorama-style room: floor + (optionally) back wall + two side walls,
  * open toward the viewer (+z) and open at the top. Returns a THREE.Group.
  *
  * The room is built from plain geometry (no external assets needed). Detailed
@@ -13,6 +13,7 @@ export function buildRoom({
   depth = 11,
   height = 11,
   floorY = -3.1,
+  walls = true,
 } = {}) {
   const room = new THREE.Group();
   room.name = 'room';
@@ -36,6 +37,8 @@ export function buildRoom({
   floor.position.y = floorY;
   floor.receiveShadow = true;
   room.add(floor);
+
+  if (!walls) return room;   // just the floor
 
   // ---- Walls (PlaneGeometry's normal faces +z by default) ----
   function wall(w, h, x, z, rotY) {
