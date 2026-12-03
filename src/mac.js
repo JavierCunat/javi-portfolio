@@ -2,28 +2,30 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { buildRoom, buildDesk } from './room.js';
 
 /**
- * mountMac(container, options) — drops a Macintosh scene into `container`.
+ * mountMac(container, options) — mounts the full Macintosh-in-a-room scene
+ * into `container`. Used by the home page.
+ *
+ * Clicking the CRT cycles through a shuffled set of things: the Projects
+ * folder, a Read Me, a Contact card and a starfield screensaver.
  *
  * options:
- *   mode:           'full' | 'mini'  (default 'full')
- *   onScreenClick:  () => void       — called when the CRT is clicked (mini mode)
- *   projects:       [{name, desc}]   — replaces default project list in the folder
+ *   projects: [{name, desc}]  — overrides the Projects folder listing
+ *   readme:   [string]        — overrides the Read Me lines ('*' prefix = heading)
+ *   contact:  [[label, value]] — overrides the Contact card rows
  *
  * returns { destroy }
  */
 export function mountMac(container, options = {}) {
-  const mode = options.mode || 'full';
-  const isFull = mode === 'full';
-
   const PROJECTS = options.projects || [
-    { name: 'proxi.health',     desc: 'referral SaaS · $3k MRR' },
-    { name: 'cryptokids.org',   desc: 'closing the digital divide' },
-    { name: 'amazon · 2025',    desc: 'bedrock LLM investigator tool' },
-    { name: 'amazon · 2024',    desc: 'graph DB ingestion · 99% cov' },
-    { name: 'codepath · ta',    desc: 'android / kotlin teaching' },
-    { name: '@javiercunat',     desc: 'tiktok · instagram · github' },
+    { name: 'aws · 2026',        desc: 'ebs snapshots, instant access' },
+    { name: 'salesforce · 2026', desc: 'networking policy hydration tool' },
+    { name: 'proxi healthcare',  desc: 'referral SaaS, $3k MRR' },
+    { name: 'cryptokids',        desc: 'closing the digital divide' },
+    { name: 'amazon ads · 23-25', desc: 'bedrock LLM tool, adgraph pipelines' },
+    { name: 'codepath',          desc: 'android / kotlin TA' },
   ];
 
   // ---------- SCENE SETUP ----------
@@ -33,10 +35,11 @@ export function mountMac(container, options = {}) {
   const scene = new THREE.Scene();
   scene.background = null;
 
-  const camera = new THREE.PerspectiveCamera(35, w0 / h0, 0.1, 100);
-  const INITIAL_Z = isFull ? 6 : 5;
-  camera.position.set(0, 1.2, INITIAL_Z);
-  camera.lookAt(0, 0.7, 0);
+  // Portrait screens get a wider lens so the whole Mac still fits.
+  const fovFor = (aspect) => (aspect < 1 ? 52 : 35);
+  const camera = new THREE.PerspectiveCamera(fovFor(w0 / h0), w0 / h0, 0.1, 100);
+  camera.position.set(0, 1.7, 7.8);
+  camera.lookAt(0, 0.6, 0);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -53,6 +56,7 @@ export function mountMac(container, options = {}) {
 
   // ---------- LIGHTS ----------
   scene.add(new THREE.AmbientLight(0xfff4e0, 0.55));
+
 
   const key = new THREE.DirectionalLight(0xffe8c4, 1.1);
   key.position.set(3, 5, 4);
@@ -73,17 +77,9 @@ export function mountMac(container, options = {}) {
   rim.position.set(-2, 1.5, -2);
   scene.add(rim);
 
-  // ---------- GROUND ----------
-  if (isFull) {
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(20, 20),
-      new THREE.MeshStandardMaterial({ color: 0xc4b89a, roughness: 0.9 })
-    );
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.5;
-    ground.receiveShadow = true;
-    scene.add(ground);
-  }
+  // ---------- ROOM ----------
+  scene.add(buildRoom());
+  scene.add(buildDesk());
 
   // ---------- MAC GROUP ----------
   const macGroup = new THREE.Group();
@@ -98,16 +94,27 @@ export function mountMac(container, options = {}) {
   }
 
   // ---------- CRT canvas texture ----------
+  // Everything on the CRT is drawn in a logical 512×384 space (4:3, like the
+  // glass). The model's screen UVs only show part of the texture — roughly the
+  // top three quarters — so the logical space is squeezed into that visible
+  // band of a 1024×768 canvas by VIEW below.
   const SCREEN_W = 512;
   const SCREEN_H = 384;
+  const CANVAS_W = 1024;
+  const CANVAS_H = 768;
+  const VIEW = { x: 0, y: 8, sx: 2, sy: 570 / 384 };
   const screenCanvas = document.createElement('canvas');
-  screenCanvas.width = SCREEN_W;
-  screenCanvas.height = SCREEN_H;
+  screenCanvas.width = CANVAS_W;
+  screenCanvas.height = CANVAS_H;
   const sctx = screenCanvas.getContext('2d');
 
   const screenTex = new THREE.CanvasTexture(screenCanvas);
-  screenTex.minFilter = THREE.LinearFilter;
-  screenTex.magFilter = THREE.NearestFilter;
+  // Mipmaps keep the 1-bit dither from shimmering into moiré at a distance.
+  screenTex.generateMipmaps = true;
+  screenTex.minFilter = THREE.LinearMipmapLinearFilter;
+  screenTex.magFilter = THREE.LinearFilter;
+  screenTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  screenTex.colorSpace = THREE.SRGBColorSpace;
   screenTex.center.set(0.5, 0.5);
   screenTex.rotation = -Math.PI / 2;
   screenTex.flipY = false;
@@ -164,196 +171,286 @@ export function mountMac(container, options = {}) {
     if (found) {
       found.material = screenMat;
       screenMesh = found;
-      if (isFull) registerInteractable(found, toggleScreen);
+      registerInteractable(found, clickScreen);
     }
   });
 
   // ---------- CRT DRAWING ----------
-  let screenState = isFull ? 'boot' : 'desktop';
-  let folderAnimT = 0;
+  // The screen is a tiny state machine:
+  //   boot → desktop → (click) → one of ITEMS → (click) → the next one → …
+  // Each visit shuffles the order, and after every item has been shown once
+  // the next click drops back to the bare desktop and reshuffles.
+  const FONT = '"Chicago", "Geneva", monospace';
+  const ICON_X = SCREEN_W - 62;
+  const WIN = { x: 18, y: 44, w: SCREEN_W - 126, h: SCREEN_H - 58 };
+
+  const ITEMS = [
+    { id: 'projects', label: 'Projects', iconY: 62,  icon: drawFolderIcon, draw: drawProjects },
+    { id: 'readme',   label: 'Read Me',  iconY: 146, icon: drawDocIcon,    draw: drawReadMe },
+    { id: 'contact',  label: 'Contact',  iconY: 230, icon: drawCardIcon,   draw: drawContact },
+    { id: 'stars',    label: null,       iconY: null, icon: null,          draw: null },   // screensaver
+  ].filter(it => it.id !== 'stars' ||
+    !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+  let screenState = 'boot';      // 'boot' | 'desktop' | 'open'
+  let current = null;            // the open ITEM, when screenState === 'open'
+  let openT = 0;                 // 0 → 1 window zoom animation
   let bootT = 0;
+  let queue = [];
+  let lastShown = null;
 
-  function drawCheckerPattern(ctx, x, y, w, h) {
-    for (let i = 0; i < w; i += 2) {
-      for (let j = 0; j < h; j += 2) {
-        ctx.fillStyle = ((i + j) % 4 === 0) ? '#000' : '#fff';
-        ctx.fillRect(x + i, y + j, 2, 2);
-      }
+  function shuffled(list) {
+    const a = list.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
     }
+    return a;
   }
+  function refillQueue() {
+    queue = shuffled(ITEMS);
+    // never start a new round with the thing that was just on screen
+    if (queue[0] === lastShown) queue.push(queue.shift());
+  }
+  refillQueue();
 
-  function drawIcon(ctx, cx, cy, letter) {
+  function drawDither(ctx, x, y, w, h) {
     ctx.fillStyle = '#fff';
-    ctx.fillRect(cx - 22, cy - 18, 44, 36);
-    ctx.strokeStyle = '#000';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(cx - 22, cy - 18, 44, 36);
+    ctx.fillRect(x, y, w, h);
     ctx.fillStyle = '#000';
-    ctx.font = 'bold 16px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(letter, cx, cy + 6);
-    ctx.textAlign = 'left';
-  }
-
-  function drawFolderIcon(ctx, cx, cy) {
-    ctx.fillStyle = '#fff';
-    ctx.strokeStyle = '#000';
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.rect(cx - 22, cy - 18, 22, 8); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.rect(cx - 22, cy - 12, 44, 30); ctx.fill(); ctx.stroke();
-  }
-
-  function drawTrash(ctx, cx, cy) {
-    ctx.fillStyle = '#fff';
-    ctx.strokeStyle = '#000';
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.rect(cx - 18, cy - 18, 36, 36); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.rect(cx - 22, cy - 22, 44, 6); ctx.fill(); ctx.stroke();
-    for (let i = 0; i < 3; i++) {
-      ctx.beginPath();
-      ctx.moveTo(cx - 8 + i * 8, cy - 14);
-      ctx.lineTo(cx - 8 + i * 8, cy + 14);
-      ctx.stroke();
+    for (let j = 0; j < h; j += 2) {
+      for (let i = (j % 4 === 0) ? 0 : 2; i < w; i += 4) ctx.fillRect(x + i, y + j, 2, 2);
     }
   }
 
-  function drawDesktop(ctx) {
-    drawCheckerPattern(ctx, 0, 0, SCREEN_W, SCREEN_H);
+  function clockText() {
+    const d = new Date();
+    let h = d.getHours();
+    const m = String(d.getMinutes()).padStart(2, '0');
+    const ap = h >= 12 ? 'PM' : 'AM';
+    h = h % 12 || 12;
+    return `${h}:${m} ${ap}`;
+  }
 
+  function drawMenuBar(ctx) {
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, SCREEN_W, 32);
     ctx.fillStyle = '#000'; ctx.fillRect(0, 30, SCREEN_W, 2);
     ctx.fillRect(14, 8, 16, 18);
-
-    ctx.font = 'bold 18px "Chicago", "Geneva", monospace';
-    ctx.fillStyle = '#000';
-    ctx.fillText('File   Edit   View   Special', 50, 22);
-
-    ctx.font = '16px "Chicago", monospace';
-    ctx.fillText('11:47 PM', SCREEN_W - 100, 22);
-
-    drawIcon(ctx, SCREEN_W - 70, 60, 'HD');
-    ctx.font = 'bold 14px monospace';
-    ctx.textAlign = 'center';
-    const hdLabel = 'Macintosh HD';
-    const w1 = ctx.measureText(hdLabel).width;
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(SCREEN_W - 70 - w1/2 - 4, 105, w1 + 8, 18);
-    ctx.fillStyle = '#000';
-    ctx.fillText(hdLabel, SCREEN_W - 70, 119);
-
-    drawFolderIcon(ctx, SCREEN_W - 70, 160);
-    const fLabel = 'Projects';
-    const w2 = ctx.measureText(fLabel).width;
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(SCREEN_W - 70 - w2/2 - 4, 205, w2 + 8, 18);
-    ctx.fillStyle = '#000';
-    ctx.fillText(fLabel, SCREEN_W - 70, 219);
-
-    drawTrash(ctx, SCREEN_W - 70, SCREEN_H - 70);
-    const tLabel = 'Trash';
-    const w3 = ctx.measureText(tLabel).width;
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(SCREEN_W - 70 - w3/2 - 4, SCREEN_H - 25, w3 + 8, 18);
-    ctx.fillStyle = '#000';
-    ctx.fillText(tLabel, SCREEN_W - 70, SCREEN_H - 11);
-
     ctx.textAlign = 'left';
+    ctx.font = `bold 18px ${FONT}`;
+    ctx.fillText('File   Edit   View   Special', 50, 22);
+    ctx.font = `16px ${FONT}`;
+    ctx.textAlign = 'right';
+    ctx.fillText(clockText(), SCREEN_W - 14, 22);
+    ctx.textAlign = 'left';
+  }
+
+  // Icons are drawn in `fg` on `bg` so a selected icon can simply be inverted.
+  function drawFolderIcon(ctx, cx, cy, fg, bg) {
+    ctx.fillStyle = bg; ctx.strokeStyle = fg; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.rect(cx - 22, cy - 18, 22, 8); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.rect(cx - 22, cy - 12, 44, 30); ctx.fill(); ctx.stroke();
+  }
+  function drawDocIcon(ctx, cx, cy, fg, bg) {
+    ctx.fillStyle = bg; ctx.strokeStyle = fg; ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 15, cy - 20); ctx.lineTo(cx + 5, cy - 20); ctx.lineTo(cx + 15, cy - 10);
+    ctx.lineTo(cx + 15, cy + 20); ctx.lineTo(cx - 15, cy + 20); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx + 5, cy - 20); ctx.lineTo(cx + 5, cy - 10); ctx.lineTo(cx + 15, cy - 10);
+    ctx.stroke();
+    ctx.fillStyle = fg;
+    for (let i = 0; i < 4; i++) ctx.fillRect(cx - 9, cy - 4 + i * 6, i === 3 ? 10 : 18, 2);
+  }
+  function drawCardIcon(ctx, cx, cy, fg, bg) {
+    ctx.fillStyle = bg; ctx.strokeStyle = fg; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.rect(cx - 22, cy - 15, 44, 30); ctx.fill(); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx - 22, cy - 15); ctx.lineTo(cx, cy + 2); ctx.lineTo(cx + 22, cy - 15);
+    ctx.stroke();
+  }
+  function drawTrash(ctx, cx, cy) {
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.rect(cx - 15, cy - 14, 30, 32); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.rect(cx - 19, cy - 20, 38, 6); ctx.fill(); ctx.stroke();
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.moveTo(cx - 7 + i * 7, cy - 9);
+      ctx.lineTo(cx - 7 + i * 7, cy + 13);
+      ctx.stroke();
+    }
+  }
+  function drawIconLabel(ctx, cx, cy, text, selected) {
+    ctx.font = `bold 14px ${FONT}`;
+    ctx.textAlign = 'center';
+    const tw = ctx.measureText(text).width;
+    ctx.fillStyle = selected ? '#000' : '#fff';
+    ctx.fillRect(cx - tw / 2 - 4, cy + 24, tw + 8, 17);
+    ctx.fillStyle = selected ? '#fff' : '#000';
+    ctx.fillText(text, cx, cy + 37);
+    ctx.textAlign = 'left';
+  }
+
+  function drawDesktop(ctx) {
+    drawDither(ctx, 0, 0, SCREEN_W, SCREEN_H);
+    drawMenuBar(ctx);
+    for (const it of ITEMS) {
+      if (!it.icon) continue;
+      const sel = screenState === 'open' && current === it;
+      it.icon(ctx, ICON_X, it.iconY, sel ? '#fff' : '#000', sel ? '#000' : '#fff');
+      drawIconLabel(ctx, ICON_X, it.iconY, it.label, sel);
+    }
+    drawTrash(ctx, ICON_X, SCREEN_H - 66);
+    drawIconLabel(ctx, ICON_X, SCREEN_H - 66, 'Trash', false);
   }
 
   function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
 
-  function drawFolder(ctx, animT) {
-    drawCheckerPattern(ctx, 0, 0, SCREEN_W, SCREEN_H);
+  // Zooms a window out of its desktop icon, then hands the inner area to
+  // `item.draw(ctx, x, y, w)` once it has finished opening.
+  function drawWindow(ctx, item, animT) {
+    const t = easeOutCubic(Math.min(1, animT));
+    const sx = ICON_X - 20, sy = item.iconY - 20, sw = 40, sh = 40;
+    const x = sx + (WIN.x - sx) * t;
+    const y = sy + (WIN.y - sy) * t;
+    const w = sw + (WIN.w - sw) * t;
+    const h = sh + (WIN.h - sh) * t;
 
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, SCREEN_W, 32);
-    ctx.fillStyle = '#000'; ctx.fillRect(0, 30, SCREEN_W, 2);
-    ctx.font = 'bold 18px monospace';
-    ctx.fillRect(14, 8, 16, 18);
-    ctx.fillText('File   Edit   View   Special', 50, 22);
-    ctx.font = '16px monospace';
-    ctx.fillText('11:47 PM', SCREEN_W - 100, 22);
-
-    const startX = SCREEN_W - 90, startY = 140;
-    const startW = 40, startH = 40;
-    const endX = 30, endY = 50;
-    const endW = SCREEN_W - 60, endH = SCREEN_H - 80;
-
-    const t = easeOutCubic(animT);
-    const x = startX + (endX - startX) * t;
-    const y = startY + (endY - startY) * t;
-    const w = startW + (endW - startW) * t;
-    const h = startH + (endH - startH) * t;
-
+    // hard drop shadow, then the window itself
+    ctx.fillStyle = '#000';
+    ctx.fillRect(x + 3, y + 3, w, h);
     ctx.fillStyle = '#fff';
     ctx.fillRect(x, y, w, h);
     ctx.strokeStyle = '#000';
     ctx.lineWidth = 2;
     ctx.strokeRect(x, y, w, h);
+    if (animT < 1) return;
 
-    if (animT > 0.6) {
-      const titleH = 18;
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(x, y, w, titleH);
-      ctx.strokeStyle = '#000';
-      ctx.lineWidth = 1;
-      for (let i = 4; i < titleH - 2; i += 2) {
-        ctx.beginPath();
-        ctx.moveTo(x + 2, y + i);
-        ctx.lineTo(x + w - 2, y + i);
-        ctx.stroke();
-      }
-      ctx.lineWidth = 2;
+    // title bar: pinstripes, close box, centred title
+    const titleH = 20;
+    ctx.lineWidth = 1;
+    for (let i = 4; i < titleH - 3; i += 2) {
       ctx.beginPath();
-      ctx.moveTo(x, y + titleH);
-      ctx.lineTo(x + w, y + titleH);
-      ctx.stroke();
-
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(x + 6, y + 4, 11, 11);
-      ctx.strokeRect(x + 6, y + 4, 11, 11);
-
-      const title = 'Projects';
-      ctx.font = 'bold 14px monospace';
-      const tw = ctx.measureText(title).width;
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(x + w/2 - tw/2 - 6, y + 2, tw + 12, 14);
-      ctx.fillStyle = '#000';
-      ctx.textAlign = 'center';
-      ctx.fillText(title, x + w/2, y + 14);
-      ctx.textAlign = 'left';
-
-      ctx.font = '12px monospace';
-      ctx.fillText(`${PROJECTS.length} items    javi’s portfolio`, x + 10, y + 36);
-
-      ctx.beginPath();
-      ctx.moveTo(x, y + 42);
-      ctx.lineTo(x + w, y + 42);
+      ctx.moveTo(x + 3, y + i + 0.5);
+      ctx.lineTo(x + w - 3, y + i + 0.5);
       ctx.stroke();
     }
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x, y + titleH); ctx.lineTo(x + w, y + titleH); ctx.stroke();
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(x + 8, y + 4, 12, 12);
+    ctx.strokeRect(x + 9, y + 5, 10, 10);
 
-    if (animT >= 1) {
-      ctx.font = '13px monospace';
+    ctx.font = `bold 14px ${FONT}`;
+    const tw = ctx.measureText(item.label).width;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(x + w / 2 - tw / 2 - 8, y + 2, tw + 16, titleH - 4);
+    ctx.fillStyle = '#000';
+    ctx.textAlign = 'center';
+    ctx.fillText(item.label, x + w / 2, y + 15);
+    ctx.textAlign = 'left';
+
+    item.draw(ctx, x, y + titleH, w);
+  }
+
+  function drawInfoStrip(ctx, x, y, w, text) {
+    ctx.fillStyle = '#000';
+    ctx.font = `12px ${FONT}`;
+    ctx.fillText(text, x + 12, y + 17);
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(x, y + 26); ctx.lineTo(x + w, y + 26); ctx.stroke();
+  }
+
+  function drawProjects(ctx, x, y, w) {
+    drawInfoStrip(ctx, x, y, w, `${PROJECTS.length} items`);
+    PROJECTS.forEach((p, i) => {
+      const rowY = y + 52 + i * 41;
+      drawDocIcon2(ctx, x + 14, rowY - 13);
       ctx.fillStyle = '#000';
-      PROJECTS.forEach((p, i) => {
-        const rowY = y + 60 + i * 38;
-        ctx.fillStyle = '#fff';
-        ctx.strokeStyle = '#000';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.rect(x + 16, rowY - 12, 18, 22); ctx.fill(); ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(x + 29, rowY - 12);
-        ctx.lineTo(x + 34, rowY - 7);
-        ctx.lineTo(x + 29, rowY - 7);
-        ctx.closePath();
-        ctx.stroke();
+      ctx.font = `bold 13px ${FONT}`;
+      ctx.fillText(p.name, x + 44, rowY - 2);
+      ctx.font = `12px ${FONT}`;
+      ctx.fillText(p.desc, x + 44, rowY + 13);
+    });
+  }
+  function drawDocIcon2(ctx, x, y) {
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x, y); ctx.lineTo(x + 12, y); ctx.lineTo(x + 18, y + 6);
+    ctx.lineTo(x + 18, y + 24); ctx.lineTo(x, y + 24); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x + 12, y); ctx.lineTo(x + 12, y + 6); ctx.lineTo(x + 18, y + 6);
+    ctx.stroke();
+  }
 
-        ctx.fillStyle = '#000';
-        ctx.font = 'bold 13px monospace';
-        ctx.fillText(p.name, x + 46, rowY - 2);
-        ctx.font = '11px monospace';
-        ctx.fillStyle = '#444';
-        ctx.fillText(p.desc, x + 46, rowY + 12);
-      });
+  function drawLines(ctx, x, y, lines) {
+    ctx.fillStyle = '#000';
+    let cy = y;
+    for (const line of lines) {
+      if (line === '') { cy += 12; continue; }
+      const bold = line.startsWith('*');
+      ctx.font = `${bold ? 'bold 16px' : '13px'} ${FONT}`;
+      ctx.fillText(bold ? line.slice(1) : line, x, cy);
+      cy += bold ? 26 : 20;
+    }
+  }
+
+  function drawReadMe(ctx, x, y, w) {
+    drawLines(ctx, x + 16, y + 34, options.readme || [
+      "*hi, i'm javi.",
+      '',
+      "i'm a cs student at stanford.",
+      'i grew up in miami.',
+      '',
+      'most of what i build sits somewhere',
+      'between infra, AI, and products',
+      'people actually use.',
+      '',
+      'the longer version is on the',
+      'about page, up in the menu.',
+    ]);
+  }
+
+  function drawContact(ctx, x, y, w) {
+    drawInfoStrip(ctx, x, y, w, 'say hi');
+    const rows = options.contact || [
+      ['email',     'javiercunnat@gmail.com'],
+      ['github',    '@javiercunat'],
+      ['linkedin',  '@javiercunat'],
+      ['tiktok',    '@javiercunat'],
+      ['instagram', '@javiercunat'],
+    ];
+    rows.forEach(([k, v], i) => {
+      const rowY = y + 56 + i * 34;
+      ctx.fillStyle = '#000';
+      ctx.font = `bold 13px ${FONT}`;
+      ctx.fillText(k, x + 16, rowY);
+      ctx.font = `13px ${FONT}`;
+      ctx.fillText(v, x + 112, rowY);
+      ctx.fillRect(x + 16, rowY + 10, w - 32, 1);
+    });
+    ctx.font = `12px ${FONT}`;
+    ctx.fillText('real links are on the contact page.', x + 16, y + 56 + rows.length * 34 + 8);
+  }
+
+  // Screensaver: a warp starfield, in the spirit of After Dark.
+  const STARS = Array.from({ length: 90 }, () => ({
+    x: Math.random() * 2 - 1, y: Math.random() * 2 - 1, z: Math.random(),
+  }));
+  function drawStars(ctx, dt) {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+    ctx.fillStyle = '#fff';
+    for (const s of STARS) {
+      s.z -= dt * 0.35;
+      if (s.z <= 0.02) { s.x = Math.random() * 2 - 1; s.y = Math.random() * 2 - 1; s.z = 1; }
+      const px = SCREEN_W / 2 + (s.x / s.z) * SCREEN_W * 0.5;
+      const py = SCREEN_H / 2 + (s.y / s.z) * SCREEN_H * 0.5;
+      if (px < 0 || px > SCREEN_W || py < 0 || py > SCREEN_H) { s.z = 0; continue; }
+      const r = s.z < 0.3 ? 4 : 2;
+      ctx.fillRect(Math.round(px / 2) * 2, Math.round(py / 2) * 2, r, r);
     }
   }
 
@@ -377,11 +474,20 @@ export function mountMac(container, options = {}) {
     }
   }
 
-  function drawScreen() {
-    if (screenState === 'boot')      drawBoot(sctx, bootT);
-    else if (screenState === 'desktop')  drawDesktop(sctx);
-    else if (screenState === 'opening')  drawFolder(sctx, folderAnimT);
-    else if (screenState === 'folder')   drawFolder(sctx, 1);
+  function drawScreen(dt) {
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.fillStyle = '#000';
+    sctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    sctx.setTransform(VIEW.sx, 0, 0, VIEW.sy, VIEW.x, VIEW.y);
+
+    if (screenState === 'boot') {
+      drawBoot(sctx, bootT);
+    } else if (screenState === 'open' && current.id === 'stars') {
+      drawStars(sctx, dt);
+    } else {
+      drawDesktop(sctx);
+      if (screenState === 'open') drawWindow(sctx, current, openT);
+    }
 
     // Scanlines
     sctx.globalAlpha = 0.08;
@@ -405,19 +511,55 @@ export function mountMac(container, options = {}) {
   // ---------- INTERACTION ----------
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
-  const TARGET = new THREE.Vector3(0, 0.7, 0);   // orbit pivot / lookAt point
+  const TARGET = new THREE.Vector3(0, 0.6, 0);   // orbit pivot / lookAt point
   const canvas = renderer.domElement;
 
-  // The CRT's own click behavior — open/close the projects folder.
-  function toggleScreen() {
-    if (screenState === 'desktop') {
-      screenState = 'opening';
-      folderAnimT = 0;
-      document.getElementById('hint')?.classList.add('hidden');
-    } else if (screenState === 'folder') {
-      screenState = 'desktop';
-      document.getElementById('hint')?.classList.remove('hidden');
+  // Where on the logical screen a ray hit landed, or null if we can't tell.
+  function screenPoint(hit) {
+    if (!hit || !hit.uv) return null;
+    const uv = hit.uv.clone();
+    screenTex.updateMatrix();
+    screenTex.transformUv(uv);
+    return {
+      x: (uv.x * CANVAS_W - VIEW.x) / VIEW.sx,
+      y: (uv.y * CANVAS_H - VIEW.y) / VIEW.sy,
+    };
+  }
+  function iconAt(pt) {
+    if (!pt) return null;
+    return ITEMS.find(it => it.icon &&
+      Math.abs(pt.x - ICON_X) < 44 && pt.y > it.iconY - 26 && pt.y < it.iconY + 44) || null;
+  }
+
+  // The CRT's click behavior. Clicking a desktop icon opens that thing;
+  // clicking anywhere else on the glass shows whatever is next in the shuffle,
+  // so it's never the same thing twice in a row.
+  function clickScreen(hit) {
+    if (screenState === 'boot') return;
+    document.getElementById('hint')?.classList.add('hidden');
+
+    const starsUp = screenState === 'open' && current.id === 'stars';
+    const icon = starsUp ? null : iconAt(screenPoint(hit));
+    if (icon && icon !== current) {
+      queue = queue.filter(it => it !== icon);
+      current = icon;
+      lastShown = icon;
+      screenState = 'open';
+      openT = 0;
+      return;
     }
+
+    if (queue.length === 0) {
+      // been through everything — back to the bare desktop, new order next time
+      screenState = 'desktop';
+      current = null;
+      refillQueue();
+      return;
+    }
+    current = queue.shift();
+    lastShown = current;
+    screenState = 'open';
+    openT = 0;
   }
 
   function pointerToNDC(e, rect) {
@@ -437,30 +579,28 @@ export function mountMac(container, options = {}) {
       const hits = raycaster.intersectObject(it.object, true);
       if (hits.length && hits[0].distance < bestDist) {
         bestDist = hits[0].distance;
-        best = it;
+        best = { onClick: it.onClick, hit: hits[0] };
       }
     }
     return best;
   }
 
   // ---------- CAMERA CONTROL ----------
-  // Full mode: full orbit (drag to rotate, wheel to zoom) via OrbitControls.
-  // Mini mode: gentle auto-orbit, no user control (page scroll stays free).
-  let controls = null;
-  if (isFull) {
-    controls = new OrbitControls(camera, canvas);
-    controls.target.copy(TARGET);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
-    controls.enablePan = false;            // lock panning until the room exists
-    controls.minDistance = 2.5;
-    controls.maxDistance = 14;
-    controls.minPolarAngle = 0.15;         // can't go fully overhead
-    controls.maxPolarAngle = Math.PI / 2 + 0.05;  // can't dip under the desk
-    controls.rotateSpeed = 0.6;
-    controls.zoomSpeed = 0.8;
-    controls.update();
-  }
+  // Drag to orbit, wheel / pinch to zoom.
+  const controls = new OrbitControls(camera, canvas);
+  controls.target.copy(TARGET);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.enablePan = false;
+  controls.minDistance = 2.5;
+  controls.maxDistance = 18;
+  controls.minPolarAngle = 0.15;                // can't go fully overhead
+  controls.maxPolarAngle = Math.PI / 2 - 0.02;  // can't dip under the floor
+  controls.minAzimuthAngle = -Math.PI / 2.4;    // stay inside the open side of the room
+  controls.maxAzimuthAngle = Math.PI / 2.4;
+  controls.rotateSpeed = 0.6;
+  controls.zoomSpeed = 0.8;
+  controls.update();
 
   // Click vs. drag: OrbitControls owns drags; we only treat a near-stationary
   // press-release as a click and raycast it against the interactables.
@@ -472,7 +612,7 @@ export function mountMac(container, options = {}) {
     const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
     if (moved > 6 || performance.now() - downT > 500) return; // it was a drag/hold
     const hit = pickInteractable(e);
-    if (hit) hit.onClick();
+    if (hit) hit.onClick(hit.hit);
   }
   function onMove(e) {
     document.body.style.cursor = pickInteractable(e) ? 'pointer' : 'default';
@@ -482,18 +622,13 @@ export function mountMac(container, options = {}) {
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('mousemove', onMove);
 
-  // Mini mode: clicking anywhere on the Mac navigates (set up immediately since
-  // macGroup is a stable reference even though the model loads async).
-  if (!isFull && options.onScreenClick) {
-    registerInteractable(macGroup, () => options.onScreenClick());
-  }
-
   // ---------- RESIZE ----------
   const ro = new ResizeObserver(() => {
     const w = container.clientWidth;
     const h = container.clientHeight;
     if (w === 0 || h === 0) return;
     camera.aspect = w / h;
+    camera.fov = fovFor(camera.aspect);
     camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
   });
@@ -502,7 +637,6 @@ export function mountMac(container, options = {}) {
   // ---------- LOOP ----------
   const clock = new THREE.Clock();
   let raf = 0;
-  let miniSpin = 0;
 
   function animate() {
     raf = requestAnimationFrame(animate);
@@ -512,21 +646,10 @@ export function mountMac(container, options = {}) {
       bootT += dt * 0.5;
       if (bootT >= 1.2) screenState = 'desktop';
     }
-    if (screenState === 'opening') {
-      folderAnimT += dt * 2.2;
-      if (folderAnimT >= 1) { folderAnimT = 1; screenState = 'folder'; }
-    }
-    drawScreen();
+    if (screenState === 'open' && openT < 1) openT = Math.min(1, openT + dt * 2.6);
+    drawScreen(dt);
 
-    if (isFull) {
-      controls.update();   // applies damping/inertia
-    } else {
-      // Gentle auto-rotate in mini mode
-      miniSpin += dt * 0.15;
-      camera.position.x = Math.sin(miniSpin) * 1.2;
-      camera.position.z = INITIAL_Z + Math.cos(miniSpin) * 0.4;
-      camera.lookAt(TARGET);
-    }
+    controls.update();   // applies damping/inertia
 
     renderer.render(scene, camera);
   }
@@ -539,7 +662,7 @@ export function mountMac(container, options = {}) {
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('mousemove', onMove);
-      if (controls) controls.dispose();
+      controls.dispose();
       renderer.dispose();
       pmrem.dispose();
       container.removeChild(renderer.domElement);

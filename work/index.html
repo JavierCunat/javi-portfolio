@@ -3,79 +3,85 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>work · javi cunat</title>
+<title>Work · Javi Cunat</title>
+<meta name="description" content="Javi Cunat — cs student at stanford building across infra, AI, and products people actually use." />
 <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body class="page">
 
-<div id="mac-canvas"></div>
-<div class="grain"></div>
-
-<div class="ui top-left">
-  <div class="name"><a href="/">javier cunat</a></div>
-  <div class="sub">portfolio · est. 2026</div>
-</div>
-
-<nav class="nav">
-  <a href="/">home</a>
-  <a href="/about.html">about</a>
-  <a href="/work/" aria-current="page">work</a>
-  <a href="/contact.html">contact</a>
+<nav class="menubar" aria-label="Site">
+  <a href="/">Home</a>
+  <a href="/about.html">About</a>
+  <a href="/work/" aria-current="page">Work</a>
+  <a href="/contact.html">Contact</a>
 </nav>
 
-<main class="page-content">
-  <div class="eyebrow">work · selected</div>
-  <h1>things i've built.</h1>
+<main class="window">
+  <div class="titlebar">
+    <a class="close" href="/" aria-label="Close and go back home"></a>
+    <span class="title" aria-hidden="true">Work</span>
+  </div>
+  <div class="content">
+    <h1>things i've built.</h1>
 
-  <ul class="project-list">
-    <li>
-      <a href="#" aria-disabled="true">
-        <span class="title">proxi healthcare</span>
-        <span class="desc">referral-research SaaS for independent specialists · $3k MRR</span>
-        <span class="year">2025 →</span>
-      </a>
-    </li>
-    <li>
-      <a href="#" aria-disabled="true">
-        <span class="title">cryptokids</span>
-        <span class="desc">nonprofit donating tech + teaching cs across the digital divide</span>
-        <span class="year">2022 →</span>
-      </a>
-    </li>
-    <li>
-      <a href="#" aria-disabled="true">
-        <span class="title">amazon · advertiser support</span>
-        <span class="desc">react + python tool with bedrock LLM recs — escalations 10% → &lt;1%</span>
-        <span class="year">2025</span>
-      </a>
-    </li>
-    <li>
-      <a href="#" aria-disabled="true">
-        <span class="title">amazon · adgraph ingestion</span>
-        <span class="desc">glue + lambda pipeline for 100k+ advertiser-brand mappings · 99% coverage</span>
-        <span class="year">2024</span>
-      </a>
-    </li>
-    <li>
-      <a href="#" aria-disabled="true">
-        <span class="title">codepath · android TA</span>
-        <span class="desc">taught 12 upperclassmen kotlin + mentored capstone teams</span>
-        <span class="year">2025</span>
-      </a>
-    </li>
-  </ul>
-
-  <hr/>
-
-  <p style="opacity: 0.6; font-size: 14px;">
-    incoming: software engineer intern at <strong>salesforce</strong>, summer '26.
-  </p>
+    <table class="list">
+      <thead>
+        <tr><th scope="col">Where</th><th scope="col">Role</th><th scope="col">What</th><th scope="col" class="when">When</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="name">aws</td>
+          <td class="role">software engineer</td>
+          <td>instant access to EBS snapshots</td>
+          <td class="when">2026</td>
+        </tr>
+        <tr>
+          <td class="name">salesforce</td>
+          <td class="role">software engineer</td>
+          <td>networking policy hydration tool</td>
+          <td class="when">2026</td>
+        </tr>
+        <tr>
+          <td class="name">amazon ads</td>
+          <td class="role">software engineer</td>
+          <td>bedrock LLM tool for advertiser support, escalations 10% to &lt;1%</td>
+          <td class="when">2025</td>
+        </tr>
+        <tr>
+          <td class="name">codepath</td>
+          <td class="role">android TA</td>
+          <td>taught kotlin, mentored capstone teams</td>
+          <td class="when">2025</td>
+        </tr>
+        <tr>
+          <td class="name">proxi healthcare</td>
+          <td class="role">founder</td>
+          <td>referral-research SaaS for independent specialists, $3k MRR</td>
+          <td class="when">2025</td>
+        </tr>
+        <tr>
+          <td class="name">amazon ads</td>
+          <td class="role">software engineer</td>
+          <td>adgraph glue job pipeline for 100k seller-brand mappings</td>
+          <td class="when">2024</td>
+        </tr>
+        <tr>
+          <td class="name">amazon ads</td>
+          <td class="role">software engineer</td>
+          <td>adgraph pipeline that ingests advertiser-brand mappings</td>
+          <td class="when">2023</td>
+        </tr>
+        <tr>
+          <td class="name">cryptokids</td>
+          <td class="role">founder</td>
+          <td>nonprofit donating tech + teaching cs across the digital divide</td>
+          <td class="when">2022 – now</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
 </main>
 
-<script type="module">
-  import { mountMac } from '/src/mac.js';
-  mountMac(document.getElementById('mac-canvas'), { mode: 'mini' });
-</script>
 
 </body>
 </html>
