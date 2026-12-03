@@ -13,7 +13,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
  * options:
  *   projects: [{name, desc}]  — overrides the Projects folder listing
  *   readme:   [string]        — overrides the Read Me lines ('*' prefix = heading)
- *   contact:  [[label, value]] — overrides the Contact card rows
+ *   contact:  [[label, text, url]] — overrides the Contact card rows
  *
  * returns { destroy }
  */
@@ -330,7 +330,7 @@ export function mountMac(container, options = {}) {
     if (animT < 1) return;
 
     // title bar: pinstripes, close box, centred title
-    const titleH = 20;
+    const titleH = TITLE_H;
     ctx.lineWidth = 1;
     for (let i = 4; i < titleH - 3; i += 2) {
       ctx.beginPath();
@@ -415,26 +415,39 @@ export function mountMac(container, options = {}) {
     ]);
   }
 
+  // Rows of the Contact window: [label, text shown, where a click goes].
+  const CONTACT = options.contact || [
+    ['email',     'javiercunnat@gmail.com',      'mailto:javiercunnat@gmail.com'],
+    ['github',    'github.com/javiercunat',      'https://github.com/javiercunat'],
+    ['linkedin',  'linkedin.com/in/javiercunat', 'https://linkedin.com/in/javiercunat'],
+    ['tiktok',    '@javiercunat',                'https://tiktok.com/@javiercunat'],
+    ['instagram', '@javiercunat',                'https://instagram.com/javiercunat'],
+  ];
+  const TITLE_H = 20;
+  const contactRowY = (i) => WIN.y + TITLE_H + 56 + i * 34;   // text baseline of row i
+
   function drawContact(ctx, x, y, w) {
     drawInfoStrip(ctx, x, y, w, 'say hi');
-    const rows = options.contact || [
-      ['email',     'javiercunnat@gmail.com'],
-      ['github',    '@javiercunat'],
-      ['linkedin',  '@javiercunat'],
-      ['tiktok',    '@javiercunat'],
-      ['instagram', '@javiercunat'],
-    ];
-    rows.forEach(([k, v], i) => {
-      const rowY = y + 56 + i * 34;
+    CONTACT.forEach(([k, v], i) => {
+      const rowY = contactRowY(i);
       ctx.fillStyle = '#000';
       ctx.font = `bold 13px ${FONT}`;
       ctx.fillText(k, x + 16, rowY);
       ctx.font = `13px ${FONT}`;
       ctx.fillText(v, x + 112, rowY);
-      ctx.fillRect(x + 16, rowY + 10, w - 32, 1);
+      ctx.fillRect(x + 112, rowY + 3, ctx.measureText(v).width, 1);   // underlined: it's a link
+      ctx.fillRect(x + 16, rowY + 12, w - 32, 1);
     });
     ctx.font = `12px ${FONT}`;
-    ctx.fillText('real links are on the contact page.', x + 16, y + 56 + rows.length * 34 + 8);
+    ctx.fillText('click one to open it.', x + 16, contactRowY(CONTACT.length) + 6);
+  }
+
+  // The Contact row under a point on the glass, if its window is open.
+  function contactLinkAt(pt) {
+    if (screenState !== 'open' || current.id !== 'contact' || openT < 1) return null;
+    if (pt.x < WIN.x + 8 || pt.x > WIN.x + WIN.w - 8) return null;
+    const row = CONTACT.find((_, i) => pt.y > contactRowY(i) - 20 && pt.y <= contactRowY(i) + 12);
+    return row ? { url: row[2] } : null;
   }
 
   // Screensaver: a warp starfield, in the spirit of After Dark. The Trash
@@ -546,6 +559,8 @@ export function mountMac(container, options = {}) {
     if (!pt) return null;
     if (screenState === 'open' && openT >= 1 &&
         pt.x > WIN.x - 6 && pt.x < WIN.x + 44 && pt.y > WIN.y - 8 && pt.y < WIN.y + 30) return 'close';
+    const link = contactLinkAt(pt);
+    if (link) return link;
     if (Math.abs(pt.x - ICON_X) < 44 && pt.y > TRASH_Y - 26 && pt.y < TRASH_Y + 44) return 'stars';
     return iconAt(pt);
   }
@@ -558,6 +573,11 @@ export function mountMac(container, options = {}) {
     idleT = 0;
     if (target === 'wake') { screenState = current ? 'open' : 'desktop'; return; }
     if (target === 'stars') { screenState = 'stars'; return; }   // the Trash
+    if (target.url) {                                            // a Contact row
+      if (target.url.startsWith('mailto:')) window.location.href = target.url;
+      else window.open(target.url, '_blank', 'noopener');
+      return;
+    }
     document.getElementById('hint')?.classList.add('hidden');
     if (target === 'close' || target === current) {   // close box, or its own icon again
       screenState = 'desktop';
