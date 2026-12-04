@@ -7,13 +7,13 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
  * mountMac(container, options) — mounts the Macintosh scene
  * into `container`. Used by the home page.
  *
- * The desktop icons on the CRT are clickable: Projects, Apps, Read Me and
+ * The desktop icons on the CRT are clickable: Experience, Apps, Read Me and
  * Contact each open their own window. Left alone, the screen drifts into a starfield.
  *
  * options:
- *   projects: [{name, desc, logo?}] — overrides the Projects folder listing
- *   readme:   [string]        — overrides the Read Me lines ('*' prefix = heading)
- *   apps:     [{name, lines, url?, note?, preview(ctx, t)}] — overrides the Apps folder
+ *   projects: [{name, desc, logo?}] — overrides the Experience folder listing
+ *   readme:   [string]        — overrides the Read Me lines under the portrait
+ *   apps:     [{name, lines, url?, cta?, note?, preview(ctx, t)}] — overrides the Apps folder
  *   contact:  [[label, text, url]] — overrides the Contact card rows
  *
  * returns { destroy }
@@ -206,7 +206,7 @@ export function mountMac(container, options = {}) {
   const WIN = { x: 18, y: 44, w: SCREEN_W - 126, h: SCREEN_H - 58 };
 
   const ITEMS = [
-    { id: 'projects', label: 'Projects', iconY: 58,  icon: drawFolderIcon, draw: drawProjects },
+    { id: 'projects', label: 'Experience', iconY: 58,  icon: drawFolderIcon, draw: drawProjects },
     { id: 'apps',     label: 'Apps',     iconY: 124, icon: drawFolderIcon, draw: drawApps },
     { id: 'readme',   label: 'Read Me',  iconY: 190, icon: drawDocIcon,    draw: drawReadMe },
     { id: 'contact',  label: 'Contact',  iconY: 256, icon: drawCardIcon,   draw: drawContact },
@@ -418,13 +418,64 @@ export function mountMac(container, options = {}) {
     }
   }
 
+  // A small ASCII portrait for the Read Me, generated from a photo.
+  const PORTRAIT = [
+    "         ....:::::..         ",
+    "       .*@@@@@@@@@@@#+.      ",
+    "      *@@@@@@@@@@@@@@@@*     ",
+    "    .@@@@@@@@@@@@@@@@@@@#:   ",
+    "   .+@@@@@@@@@@@@@@@@@@@@@.  ",
+    "   @@@@@@@@@@@@@@##@@@@@@@@. ",
+    "  .@@@@@@@@@+-=::::.-:+@@@@# ",
+    "  +@@@@%::::............@@@@ ",
+    " .#@@@@+:++**+:..:=--::.#@@#.",
+    "  *@@@@-@@###@+:.-#@@#%-+@@% ",
+    " .-#%@+:+++=-=%:.:-++=-.-@+: ",
+    "  .+*@=:-::::=*::::::::.-+.  ",
+    "   =@%---::::*=:.::..::.-=:  ",
+    "   .+*:-+=-:=%%*--::-:::::.  ",
+    "    .@=:*=:+*+===::--:::.    ",
+    "     =%:++:-%*=::==+::::     ",
+    "      .:=*+-=*+=+=:.::-      ",
+    "       :*+*+=---:::::-.      ",
+    "       :%*%*+=-::::::-.      ",
+    "     .*=+*%####%%+-:::.      ",
+    "    .@@+-++*%**+-::::.**     ",
+    "   :@@@@==--+++*-::::.:@@.   ",
+  ];
+  // Rendered once to its own canvas on a fixed character grid, so it looks
+  // the same whatever monospace font the browser picks.
+  const PORTRAIT_CW = 4.2, PORTRAIT_LH = 6.8;   // logical size of one character cell
+  const portraitCanvas = (() => {
+    const S = 4;   // oversample so it stays crisp when zoomed in
+    const cols = PORTRAIT[0].length, rows = PORTRAIT.length;
+    const c = document.createElement('canvas');
+    c.width = Math.ceil(cols * PORTRAIT_CW * S);
+    c.height = Math.ceil(rows * PORTRAIT_LH * S);
+    const g = c.getContext('2d');
+    g.fillStyle = '#000';
+    g.font = `bold ${PORTRAIT_LH * S * 1.05}px monospace`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    PORTRAIT.forEach((row, j) => {
+      for (let i = 0; i < row.length; i++) {
+        if (row[i] !== ' ') g.fillText(row[i], (i + 0.5) * PORTRAIT_CW * S, (j + 0.5) * PORTRAIT_LH * S);
+      }
+    });
+    return c;
+  })();
+
   function drawReadMe(ctx, x, y, w) {
-    drawLines(ctx, x + 16, y + 34, options.readme || [
+    const pw = PORTRAIT[0].length * PORTRAIT_CW;
+    const ph = PORTRAIT.length * PORTRAIT_LH;
+    ctx.drawImage(portraitCanvas, x + 14, y + 12, pw, ph);
+    drawLines(ctx, x + 14 + pw + 14, y + 66, [
       "*hi, i'm javi.",
       '',
       "i'm a cs student at stanford.",
       'i grew up in miami.',
-      '',
+    ]);
+    drawLines(ctx, x + 16, y + 12 + ph + 28, options.readme || [
       'most of what i build sits somewhere',
       'between infra, AI, and products',
       'people actually use.',
@@ -550,7 +601,8 @@ export function mountMac(container, options = {}) {
     {
       name: 'crosspost',
       lines: ['one video in, four platforms out:', 'reels, facebook, tiktok, shorts.'],
-      note: 'runs on my laptop, no public link',
+      url: 'https://github.com/JavierCunat/crosspost',
+      cta: 'CLICK THE PREVIEW FOR THE CODE',
       preview: previewCrosspost,
     },
     {
@@ -610,7 +662,7 @@ export function mountMac(container, options = {}) {
     if (app.url) {
       if (flash) {
         ctx.font = `bold 12px ${FONT}`;
-        ctx.fillText('CLICK THE PREVIEW TO PLAY', x + 14, ty + 62);
+        ctx.fillText(app.cta || 'CLICK THE PREVIEW TO PLAY', x + 14, ty + 62);
       }
     } else if (app.note) {
       ctx.fillText(app.note, x + 14, ty + 62);
