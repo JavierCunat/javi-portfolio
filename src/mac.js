@@ -193,6 +193,7 @@ export function mountMac(container, options = {}) {
       controls.target.copy(TARGET);
       controls.update();
     }
+    startIntro();
     modelReady = true;   // start the boot sequence now that there's a screen to show it on
   });
 
@@ -866,6 +867,31 @@ export function mountMac(container, options = {}) {
   controls.zoomSpeed = 0.8;
   controls.update();
 
+  // ---------- INTRO ----------
+  // The first time someone lands on the page in a visit, the camera drifts
+  // slowly in from the wide view to a close look at the screen. Coming back
+  // from another page (or with reduced motion on) it simply starts up close.
+  // Touching the controls takes over straight away.
+  const INTRO_SECONDS = 5;
+  const INTRO_SEEN_KEY = 'mac-intro-seen';
+  let intro = null;   // { from, to, t } while the move is playing
+  function startIntro() {
+    const to = new THREE.Vector3(TARGET.x, TARGET.y + 0.45, TARGET.z + 4.3);
+    let seen = false;
+    try {
+      seen = sessionStorage.getItem(INTRO_SEEN_KEY) === '1';
+      sessionStorage.setItem(INTRO_SEEN_KEY, '1');
+    } catch { /* storage unavailable: just play it */ }
+    if (seen || reduceMotion) {
+      camera.position.copy(to);
+      controls.update();
+      return;
+    }
+    intro = { from: camera.position.clone(), to, t: 0 };
+  }
+  controls.addEventListener('start', () => { intro = null; });
+  const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
   // Click vs. drag: OrbitControls owns drags; we only treat a near-stationary
   // press-release as a click and raycast it against the interactables.
   let downX = 0, downY = 0, downT = 0;
@@ -923,6 +949,11 @@ export function mountMac(container, options = {}) {
     }
     drawScreen(dt);
 
+    if (intro) {
+      intro.t = Math.min(1, intro.t + dt / INTRO_SECONDS);
+      camera.position.lerpVectors(intro.from, intro.to, easeInOut(intro.t));
+      if (intro.t >= 1) intro = null;
+    }
     controls.update();   // applies damping/inertia
 
     renderer.render(scene, camera);
