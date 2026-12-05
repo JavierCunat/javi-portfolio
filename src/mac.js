@@ -842,6 +842,12 @@ export function mountMac(container, options = {}) {
     let best = null, bestDist = Infinity;
     for (const it of interactables) {
       const hits = raycaster.intersectObject(it.object, true);
+      // With a free camera you can get behind the Mac: only count hits on the
+      // side of the glass that faces out the front (+z).
+      if (hits.length && hits[0].face) {
+        const n = hits[0].face.normal.clone().transformDirection(hits[0].object.matrixWorld);
+        if (n.z < 0.2) continue;
+      }
       if (hits.length && hits[0].distance < bestDist) {
         bestDist = hits[0].distance;
         best = { onClick: it.onClick, isActive: it.isActive, hit: hits[0] };
@@ -851,18 +857,17 @@ export function mountMac(container, options = {}) {
   }
 
   // ---------- CAMERA CONTROL ----------
-  // Drag to orbit, wheel / pinch to zoom.
+  // Drag to orbit, right-drag to pan, wheel / pinch to zoom.
   const controls = new OrbitControls(camera, canvas);
   controls.target.copy(TARGET);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
-  controls.enablePan = false;
+  // Free camera: orbit all the way round and over/under, and pan
+  // (right-drag, or two fingers on touch). Only the zoom range is limited.
+  controls.enablePan = true;
+  controls.panSpeed = 0.8;
   controls.minDistance = 2.5;
   controls.maxDistance = 18;
-  controls.minPolarAngle = 0.15;                // can't go fully overhead
-  controls.maxPolarAngle = Math.PI / 2 - 0.02;  // can't dip under the floor
-  controls.minAzimuthAngle = -Math.PI / 2.4;    // stay inside the open side of the room
-  controls.maxAzimuthAngle = Math.PI / 2.4;
   controls.rotateSpeed = 0.6;
   controls.zoomSpeed = 0.8;
   controls.update();
