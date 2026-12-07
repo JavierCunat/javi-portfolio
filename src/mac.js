@@ -41,7 +41,26 @@ export function mountMac(container, options = {}) {
   camera.position.set(0, 1.7, 7.8);
   camera.lookAt(0, 0.6, 0);
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  // If the browser can't start WebGL (3D graphics turned off, GPU process
+  // crashed, too many 3D tabs open…) say so instead of leaving a blank page.
+  function showProblem(text) {
+    const hint = document.getElementById('hint');
+    if (!hint) return;
+    hint.textContent = text;
+    hint.classList.remove('hidden');
+    hint.classList.add('problem');
+  }
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  } catch (err) {
+    console.error('[mac] WebGL failed to start:', err);
+    showProblem("The 3D Macintosh couldn't start in this browser. Try refreshing, or use the menu above.");
+    return { destroy() {} };
+  }
+  renderer.domElement.addEventListener('webglcontextlost', () => {
+    showProblem('The 3D view was paused by the browser. Refresh to bring the Macintosh back.');
+  });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(w0, h0);
   renderer.shadowMap.enabled = true;
@@ -195,6 +214,9 @@ export function mountMac(container, options = {}) {
     }
     startIntro();
     modelReady = true;   // start the boot sequence now that there's a screen to show it on
+  }, undefined, (err) => {
+    console.error('[mac] could not load /macintosh.glb:', err);
+    showProblem("The Macintosh model didn't load. Check your connection and refresh.");
   });
 
   // ---------- CRT DRAWING ----------
