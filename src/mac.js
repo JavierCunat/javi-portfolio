@@ -58,8 +58,24 @@ export function mountMac(container, options = {}) {
     showProblem("The 3D Macintosh couldn't start in this browser. Try refreshing, or use the menu above.");
     return { destroy() {} };
   }
+  // three.js rebuilds everything itself if the browser hands the context
+  // back, so only complain if it stays lost for a few seconds.
+  let lostTimer = 0;
   renderer.domElement.addEventListener('webglcontextlost', () => {
-    showProblem('The 3D view was paused by the browser. Refresh to bring the Macintosh back.');
+    console.warn('[mac] WebGL context lost');
+    lostTimer = setTimeout(() => {
+      showProblem('The 3D view was paused by the browser. Refresh to bring the Macintosh back.');
+    }, 4000);
+  });
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    console.warn('[mac] WebGL context restored');
+    clearTimeout(lostTimer);
+    lastScreenKey = '';   // repaint the CRT
+    const hint = document.getElementById('hint');
+    if (hint && hint.classList.contains('problem')) {
+      hint.classList.remove('problem');
+      hint.textContent = 'Click an icon on the screen';
+    }
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(w0, h0);
@@ -131,7 +147,10 @@ export function mountMac(container, options = {}) {
   const screenCanvas = document.createElement('canvas');
   screenCanvas.width = CANVAS_W;
   screenCanvas.height = CANVAS_H;
-  const sctx = screenCanvas.getContext('2d');
+  // willReadFrequently keeps this canvas in ordinary memory. Safari otherwise
+  // backs it with a GPU surface, and copying that into a WebGL texture over
+  // and over is what was costing it the 3D context.
+  const sctx = screenCanvas.getContext('2d', { willReadFrequently: true });
 
   const screenTex = new THREE.CanvasTexture(screenCanvas);
   // Mipmaps keep the 1-bit dither from shimmering into moiré at a distance.
@@ -319,8 +338,26 @@ export function mountMac(container, options = {}) {
     ctx.textAlign = 'left';
   }
 
+  // The dither background is ~24,000 tiny rectangles, so it is painted once
+  // into its own canvas and stamped from there.
+  let ditherCache = null;
+  function drawDesktopBackground(ctx) {
+    if (!ditherCache) {
+      ditherCache = document.createElement('canvas');
+      ditherCache.width = CANVAS_W;
+      ditherCache.height = CANVAS_H;
+      const g = ditherCache.getContext('2d');
+      g.setTransform(VIEW.sx, 0, 0, VIEW.sy, VIEW.x, VIEW.y);
+      drawDither(g, 0, 0, SCREEN_W, SCREEN_H);
+    }
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(ditherCache, 0, 0);
+    ctx.restore();
+  }
+
   function drawDesktop(ctx) {
-    drawDither(ctx, 0, 0, SCREEN_W, SCREEN_H);
+    drawDesktopBackground(ctx);
     drawMenuBar(ctx);
     for (const it of ITEMS) {
       if (!it.icon) continue;
@@ -746,6 +783,32 @@ export function mountMac(container, options = {}) {
     }
   }
 
+  let crtOverlay = null;
+
+  // The screen is only repainted (and re-sent to the GPU) when what it shows
+  // has changed, or — while something on it is moving — about 30 times a
+  // second. Sitting on the desktop costs nothing per frame.
+  let lastScreenKey = '';
+  let sinceScreenDraw = 0;
+  function screenIsMoving() {
+    if (screenState === 'boot' || screenState === 'stars') return true;
+    if (screenState === 'open' && openT < 1) return true;
+    return screenState === 'open' && current.id === 'apps' && !reduceMotion;
+  }
+  function screenKey() {
+    const logosIn = Object.values(logoImages).filter(i => i.complete).length;
+    return [screenState, current && current.id, openT >= 1, appSel, clockText(), logosIn].join('|');
+  }
+  function updateScreen(dt) {
+    sinceScreenDraw += dt;
+    const key = screenKey();
+    const changed = key !== lastScreenKey;
+    if (!changed && !(screenIsMoving() && sinceScreenDraw >= 1 / 30)) return;
+    drawScreen(sinceScreenDraw);
+    lastScreenKey = key;
+    sinceScreenDraw = 0;
+  }
+
   function drawScreen(dt) {
     sctx.setTransform(1, 0, 0, 1, 0, 0);
     sctx.fillStyle = '#000';
@@ -761,21 +824,28 @@ export function mountMac(container, options = {}) {
       if (screenState === 'open') drawWindow(sctx, current, openT);
     }
 
-    // Scanlines
-    sctx.globalAlpha = 0.08;
-    sctx.fillStyle = '#000';
-    for (let y = 0; y < SCREEN_H; y += 3) sctx.fillRect(0, y, SCREEN_W, 1);
-    sctx.globalAlpha = 1;
-
-    // Vignette
-    const grad = sctx.createRadialGradient(
-      SCREEN_W/2, SCREEN_H/2, SCREEN_W * 0.3,
-      SCREEN_W/2, SCREEN_H/2, SCREEN_W * 0.7
-    );
-    grad.addColorStop(0, 'rgba(0,0,0,0)');
-    grad.addColorStop(1, 'rgba(0,0,0,0.35)');
-    sctx.fillStyle = grad;
-    sctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+    // Scanlines + vignette, painted once and stamped over every frame
+    if (!crtOverlay) {
+      crtOverlay = document.createElement('canvas');
+      crtOverlay.width = CANVAS_W;
+      crtOverlay.height = CANVAS_H;
+      const g = crtOverlay.getContext('2d');
+      g.setTransform(VIEW.sx, 0, 0, VIEW.sy, VIEW.x, VIEW.y);
+      g.globalAlpha = 0.08;
+      g.fillStyle = '#000';
+      for (let y = 0; y < SCREEN_H; y += 3) g.fillRect(0, y, SCREEN_W, 1);
+      g.globalAlpha = 1;
+      const grad = g.createRadialGradient(
+        SCREEN_W/2, SCREEN_H/2, SCREEN_W * 0.3,
+        SCREEN_W/2, SCREEN_H/2, SCREEN_W * 0.7
+      );
+      grad.addColorStop(0, 'rgba(0,0,0,0)');
+      grad.addColorStop(1, 'rgba(0,0,0,0.35)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, SCREEN_W, SCREEN_H);
+    }
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.drawImage(crtOverlay, 0, 0);
 
     screenTex.needsUpdate = true;
   }
@@ -974,7 +1044,7 @@ export function mountMac(container, options = {}) {
       idleT += dt;
       if (idleT > SCREENSAVER_AFTER) screenState = 'stars';
     }
-    drawScreen(dt);
+    updateScreen(dt);
 
     if (intro) {
       intro.t = Math.min(1, intro.t + dt / INTRO_SECONDS);
