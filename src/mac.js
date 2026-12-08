@@ -50,34 +50,41 @@ export function mountMac(container, options = {}) {
     hint.classList.remove('hidden');
     hint.classList.add('problem');
   }
+  // Safari in particular will take the 3D context away when the graphics
+  // card is under pressure. When that happens the whole scene is rebuilt on a
+  // fresh canvas, each time with a lighter setup: first without anti-aliasing,
+  // then at normal (non-retina) resolution with a smaller shadow map as well.
+  const retry = options._retry || 0;
+  const MAX_RETRIES = 2;
   let renderer;
   try {
-    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer = new THREE.WebGLRenderer({ antialias: retry === 0, alpha: true });
   } catch (err) {
     console.error('[mac] WebGL failed to start:', err);
     showProblem("The 3D Macintosh couldn't start in this browser. Try refreshing, or use the menu above.");
     return { destroy() {} };
   }
-  // three.js rebuilds everything itself if the browser hands the context
-  // back, so only complain if it stays lost for a few seconds.
   let lostTimer = 0;
-  renderer.domElement.addEventListener('webglcontextlost', () => {
-    console.warn('[mac] WebGL context lost');
+  let replacement = null;   // the rebuilt scene, once this one has been given up on
+  renderer.domElement.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    console.warn(`[mac] WebGL context lost (attempt ${retry + 1})`);
     lostTimer = setTimeout(() => {
-      showProblem('The 3D view was paused by the browser. Refresh to bring the Macintosh back.');
-    }, 4000);
+      if (retry < MAX_RETRIES) {
+        teardown();
+        replacement = mountMac(container, { ...options, _retry: retry + 1 });
+      } else {
+        showProblem('The 3D view was shut off by the browser. Closing other heavy tabs or apps and refreshing usually brings the Macintosh back.');
+      }
+    }, 1200);
   });
   renderer.domElement.addEventListener('webglcontextrestored', () => {
     console.warn('[mac] WebGL context restored');
     clearTimeout(lostTimer);
     lastScreenKey = '';   // repaint the CRT
-    const hint = document.getElementById('hint');
-    if (hint && hint.classList.contains('problem')) {
-      hint.classList.remove('problem');
-      hint.textContent = 'Click an icon on the screen';
-    }
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+  renderer.setPixelRatio(retry >= 2 ? 1 : Math.min(window.devicePixelRatio, 2));
   renderer.setSize(w0, h0);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -96,7 +103,7 @@ export function mountMac(container, options = {}) {
   const key = new THREE.DirectionalLight(0xffe8c4, 1.1);
   key.position.set(3, 5, 4);
   key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.mapSize.set(retry >= 2 ? 1024 : 2048, retry >= 2 ? 1024 : 2048);
   key.shadow.camera.left = -5;
   key.shadow.camera.right = 5;
   key.shadow.camera.top = 5;
@@ -181,6 +188,7 @@ export function mountMac(container, options = {}) {
   // ---------- LOAD GLB ----------
   const loader = new GLTFLoader();
   loader.load('/macintosh.glb', (gltf) => {
+    if (tornDown) return;   // this scene was replaced while the model was loading
     const model = gltf.scene;
 
     // Center + scale
@@ -1148,23 +1156,32 @@ export function mountMac(container, options = {}) {
   }
   animate();
 
+  let tornDown = false;
+  function teardown() {
+    if (tornDown) return;
+    tornDown = true;
+    clearTimeout(lostTimer);
+    cancelAnimationFrame(raf);
+    ro.disconnect();
+    canvas.removeEventListener('pointerdown', onPointerDown);
+    canvas.removeEventListener('pointerup', onPointerUp);
+    canvas.removeEventListener('mousemove', onMove);
+    window.removeEventListener('pointerdown', onPagePress, true);
+    window.removeEventListener('pointerup', onPageRelease, true);
+    window.removeEventListener('pointercancel', onPageRelease, true);
+    window.removeEventListener('keydown', onKeyDown);
+    window.removeEventListener('keyup', onKeyUp);
+    window.removeEventListener('blur', releaseAllKeys);
+    controls.dispose();
+    renderer.dispose();
+    pmrem.dispose();
+    if (renderer.domElement.parentNode === container) container.removeChild(renderer.domElement);
+  }
+
   return {
     destroy() {
-      cancelAnimationFrame(raf);
-      ro.disconnect();
-      canvas.removeEventListener('pointerdown', onPointerDown);
-      canvas.removeEventListener('pointerup', onPointerUp);
-      canvas.removeEventListener('mousemove', onMove);
-      window.removeEventListener('pointerdown', onPagePress, true);
-      window.removeEventListener('pointerup', onPageRelease, true);
-      window.removeEventListener('pointercancel', onPageRelease, true);
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-      window.removeEventListener('blur', releaseAllKeys);
-      controls.dispose();
-      renderer.dispose();
-      pmrem.dispose();
-      container.removeChild(renderer.domElement);
+      if (replacement) replacement.destroy();
+      teardown();
     },
   };
 }
