@@ -169,6 +169,12 @@ export function mountMac(container, options = {}) {
 
   let screenMesh = null;
 
+  const MOUSE_BUTTON_TRAVEL = 0.014;   // how far the mouse's button sinks, in world units
+  let mouseButton = null;              // { mesh, rest, travel } once the model has loaded
+  let mouseDown = false;
+  let mouseHoldUntil = 0;
+  let mousePress = 0;                  // 0 = up, 1 = fully down
+
   // ---------- LOAD GLB ----------
   const loader = new GLTFLoader();
   loader.load('/macintosh.glb', (gltf) => {
@@ -211,6 +217,15 @@ export function mountMac(container, options = {}) {
     }
 
     macGroup.add(model);
+
+    // The mouse's button is its own mesh, so it can be pushed down on a click.
+    const button = model.getObjectByName('Mouse_Darkplastic_0');
+    if (button && button.parent) {
+      macGroup.updateMatrixWorld(true);
+      const here = button.parent.worldToLocal(new THREE.Vector3(0, 0, 0));
+      const below = button.parent.worldToLocal(new THREE.Vector3(0, -MOUSE_BUTTON_TRAVEL, 0));
+      mouseButton = { mesh: button, rest: button.position.clone(), travel: below.sub(here) };
+    }
 
     if (found) {
       found.material = screenMat;
@@ -1011,6 +1026,21 @@ export function mountMac(container, options = {}) {
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('mousemove', onMove);
 
+  // ---------- THE MOUSE'S BUTTON ----------
+  // Any click on the page presses the 3D mouse's button; letting go releases
+  // it. A quick tap still holds it down long enough to be seen.
+  function onPagePress(e) {
+    if (e.button !== 0) return;
+    mouseDown = true;
+    mouseHoldUntil = performance.now() + 120;
+  }
+  function onPageRelease(e) {
+    if (e.button === 0) mouseDown = false;
+  }
+  window.addEventListener('pointerdown', onPagePress, true);
+  window.addEventListener('pointerup', onPageRelease, true);
+  window.addEventListener('pointercancel', onPageRelease, true);
+
   // ---------- RESIZE ----------
   const ro = new ResizeObserver(() => {
     const w = container.clientWidth;
@@ -1046,6 +1076,15 @@ export function mountMac(container, options = {}) {
     }
     updateScreen(dt);
 
+    if (mouseButton) {
+      const want = (mouseDown || performance.now() < mouseHoldUntil) ? 1 : 0;
+      if (mousePress !== want) {
+        const step = dt / (want ? 0.03 : 0.07);          // snaps down, eases back up
+        mousePress = want ? Math.min(1, mousePress + step) : Math.max(0, mousePress - step);
+        mouseButton.mesh.position.copy(mouseButton.rest).addScaledVector(mouseButton.travel, mousePress);
+      }
+    }
+
     if (intro) {
       intro.t = Math.min(1, intro.t + dt / INTRO_SECONDS);
       camera.position.lerpVectors(intro.from, intro.to, easeInOut(intro.t));
@@ -1064,6 +1103,9 @@ export function mountMac(container, options = {}) {
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('mousemove', onMove);
+      window.removeEventListener('pointerdown', onPagePress, true);
+      window.removeEventListener('pointerup', onPageRelease, true);
+      window.removeEventListener('pointercancel', onPageRelease, true);
       controls.dispose();
       renderer.dispose();
       pmrem.dispose();
