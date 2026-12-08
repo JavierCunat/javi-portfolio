@@ -175,6 +175,9 @@ export function mountMac(container, options = {}) {
   let mouseHoldUntil = 0;
   let mousePress = 0;                  // 0 = up, 1 = fully down
 
+  const KEY_TRAVEL = 0.022;            // how far a key sinks, in world units
+  const keys = new Map();              // 'A' → { node, rest, travel, press, held, holdUntil }
+
   // ---------- LOAD GLB ----------
   const loader = new GLTFLoader();
   loader.load('/macintosh.glb', (gltf) => {
@@ -225,6 +228,19 @@ export function mountMac(container, options = {}) {
       const here = button.parent.worldToLocal(new THREE.Vector3(0, 0, 0));
       const below = button.parent.worldToLocal(new THREE.Vector3(0, -MOUSE_BUTTON_TRAVEL, 0));
       mouseButton = { mesh: button, rest: button.position.clone(), travel: below.sub(here) };
+    }
+
+    // Every key on the keyboard is its own node, named after its legend
+    // ("A", "7", …). Letters and digits get pressed when the visitor types
+    // them; each sinks along its own axis, since the keyboard is tilted.
+    for (const ch of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789') {
+      const node = model.getObjectByName(ch);
+      if (!node || !node.parent) continue;
+      const at = node.getWorldPosition(new THREE.Vector3());
+      const down = new THREE.Vector3(0, -1, 0).transformDirection(node.matrixWorld);
+      const here = node.parent.worldToLocal(at.clone());
+      const below = node.parent.worldToLocal(at.clone().addScaledVector(down, KEY_TRAVEL));
+      keys.set(ch, { node, rest: node.position.clone(), travel: below.sub(here), press: 0, held: false, holdUntil: 0 });
     }
 
     if (found) {
@@ -1041,6 +1057,31 @@ export function mountMac(container, options = {}) {
   window.addEventListener('pointerup', onPageRelease, true);
   window.addEventListener('pointercancel', onPageRelease, true);
 
+  // ---------- THE KEYBOARD'S KEYS ----------
+  // Typing a letter or digit presses the matching key on the 3D keyboard.
+  // Goes by the character typed (e.key), so it follows the visitor's layout.
+  function keyFor(e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return null;   // leave shortcuts alone
+    return e.key.length === 1 ? keys.get(e.key.toUpperCase()) : null;
+  }
+  function onKeyDown(e) {
+    const k = keyFor(e);
+    if (!k) return;
+    k.held = true;
+    k.holdUntil = performance.now() + 110;
+  }
+  function onKeyUp(e) {
+    const k = e.key.length === 1 ? keys.get(e.key.toUpperCase()) : null;
+    if (k) k.held = false;
+    else for (const other of keys.values()) other.held = false;   // a modifier let go: don't leave keys stuck
+  }
+  function releaseAllKeys() {
+    for (const k of keys.values()) k.held = false;
+  }
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', releaseAllKeys);
+
   // ---------- RESIZE ----------
   const ro = new ResizeObserver(() => {
     const w = container.clientWidth;
@@ -1076,6 +1117,17 @@ export function mountMac(container, options = {}) {
     }
     updateScreen(dt);
 
+    if (keys.size) {
+      const now = performance.now();
+      for (const k of keys.values()) {
+        const want = (k.held || now < k.holdUntil) ? 1 : 0;
+        if (k.press === want) continue;
+        const step = dt / (want ? 0.03 : 0.07);
+        k.press = want ? Math.min(1, k.press + step) : Math.max(0, k.press - step);
+        k.node.position.copy(k.rest).addScaledVector(k.travel, k.press);
+      }
+    }
+
     if (mouseButton) {
       const want = (mouseDown || performance.now() < mouseHoldUntil) ? 1 : 0;
       if (mousePress !== want) {
@@ -1106,6 +1158,9 @@ export function mountMac(container, options = {}) {
       window.removeEventListener('pointerdown', onPagePress, true);
       window.removeEventListener('pointerup', onPageRelease, true);
       window.removeEventListener('pointercancel', onPageRelease, true);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', releaseAllKeys);
       controls.dispose();
       renderer.dispose();
       pmrem.dispose();
