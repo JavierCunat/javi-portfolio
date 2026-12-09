@@ -54,8 +54,31 @@ export function mountMac(container, options = {}) {
   // card is under pressure. When that happens the whole scene is rebuilt on a
   // fresh canvas, each time with a lighter setup: first without anti-aliasing,
   // then at normal (non-retina) resolution with a smaller shadow map as well.
+  //   level 0: everything on
+  //   level 1: no anti-aliasing
+  //   level 2: + no shadows, normal (1x) resolution, plain screen texture
+  //   level 3: + no reflection map
   const retry = options._retry || 0;
-  const MAX_RETRIES = 2;
+  const MAX_RETRIES = 3;
+
+  // A running record of how far each attempt got, for working out why a
+  // browser gave up. Open the page with ?debug to see it on screen.
+  const log = options._log || [];
+  const t0 = performance.now();
+  let stage = 'starting';
+  const note = (s) => { stage = s; };
+  const showDebug = () => {
+    if (!location.search.includes('debug')) return;
+    let box = document.getElementById('mac-debug');
+    if (!box) {
+      box = document.createElement('pre');
+      box.id = 'mac-debug';
+      box.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:9;margin:0;padding:8px 10px;max-width:calc(100% - 16px);background:#fff;border:2px solid #000;font:12px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;pointer-events:none';
+      document.body.appendChild(box);
+    }
+    box.textContent = [`level ${retry} · ${stage} · ${Math.round(performance.now() - t0)}ms`, ...log, navigator.userAgent].join('\n');
+  };
+  window.addEventListener('error', (e) => { log.push(`error: ${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`); showDebug(); });
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ antialias: retry === 0, alpha: true });
@@ -68,11 +91,13 @@ export function mountMac(container, options = {}) {
   let replacement = null;   // the rebuilt scene, once this one has been given up on
   renderer.domElement.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
-    console.warn(`[mac] WebGL context lost (attempt ${retry + 1})`);
+    log.push(`level ${retry}: context lost ${Math.round(performance.now() - t0)}ms in, at "${stage}"${e.statusMessage ? ` (${e.statusMessage})` : ''}`);
+    console.warn('[mac]', log[log.length - 1]);
+    showDebug();
     lostTimer = setTimeout(() => {
       if (retry < MAX_RETRIES) {
         teardown();
-        replacement = mountMac(container, { ...options, _retry: retry + 1 });
+        replacement = mountMac(container, { ...options, _retry: retry + 1, _log: log });
       } else {
         showProblem('The 3D view was shut off by the browser. Closing other heavy tabs or apps and refreshing usually brings the Macintosh back.');
       }
@@ -84,9 +109,15 @@ export function mountMac(container, options = {}) {
     lastScreenKey = '';   // repaint the CRT
   });
 
+  try {
+    const gl = renderer.getContext();
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    if (retry === 0) log.push(`gpu: ${info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)}`);
+  } catch { /* not important */ }
+  note('context created');
   renderer.setPixelRatio(retry >= 2 ? 1 : Math.min(window.devicePixelRatio, 2));
   renderer.setSize(w0, h0);
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = retry < 2;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -94,7 +125,12 @@ export function mountMac(container, options = {}) {
   container.appendChild(renderer.domElement);
 
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  if (retry < 3) {
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    note('reflection map built');
+  } else {
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xb8ad94, 1.1));   // stands in for the reflections
+  }
 
   // ---------- LIGHTS ----------
   scene.add(new THREE.AmbientLight(0xfff4e0, 0.55));
@@ -102,8 +138,8 @@ export function mountMac(container, options = {}) {
 
   const key = new THREE.DirectionalLight(0xffe8c4, 1.1);
   key.position.set(3, 5, 4);
-  key.castShadow = true;
-  key.shadow.mapSize.set(retry >= 2 ? 1024 : 2048, retry >= 2 ? 1024 : 2048);
+  key.castShadow = retry < 2;
+  key.shadow.mapSize.set(2048, 2048);
   key.shadow.camera.left = -5;
   key.shadow.camera.right = 5;
   key.shadow.camera.top = 5;
@@ -161,10 +197,10 @@ export function mountMac(container, options = {}) {
 
   const screenTex = new THREE.CanvasTexture(screenCanvas);
   // Mipmaps keep the 1-bit dither from shimmering into moiré at a distance.
-  screenTex.generateMipmaps = true;
-  screenTex.minFilter = THREE.LinearMipmapLinearFilter;
+  screenTex.generateMipmaps = retry < 2;
+  screenTex.minFilter = retry < 2 ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
   screenTex.magFilter = THREE.LinearFilter;
-  screenTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  screenTex.anisotropy = retry < 2 ? renderer.capabilities.getMaxAnisotropy() : 1;
   screenTex.colorSpace = THREE.SRGBColorSpace;
   screenTex.center.set(0.5, 0.5);
   screenTex.rotation = -Math.PI / 2;
@@ -189,6 +225,7 @@ export function mountMac(container, options = {}) {
   const loader = new GLTFLoader();
   loader.load('/macintosh.glb', (gltf) => {
     if (tornDown) return;   // this scene was replaced while the model was loading
+    note('model loaded');
     const model = gltf.scene;
 
     // Center + scale
@@ -823,6 +860,8 @@ export function mountMac(container, options = {}) {
   }
 
   let crtOverlay = null;
+  let screenUploads = 0;
+  let frames = 0;
 
   // The screen is only repainted (and re-sent to the GPU) when what it shows
   // has changed, or — while something on it is moving — about 30 times a
@@ -887,6 +926,7 @@ export function mountMac(container, options = {}) {
     sctx.drawImage(crtOverlay, 0, 0);
 
     screenTex.needsUpdate = true;
+    screenUploads++;
   }
 
   // ---------- INTERACTION ----------
@@ -1153,6 +1193,11 @@ export function mountMac(container, options = {}) {
     controls.update();   // applies damping/inertia
 
     renderer.render(scene, camera);
+    frames++;
+    if (frames === 1 || frames % 30 === 0) {
+      note(`rendering: ${frames} frames, model ${modelReady ? 'in' : 'not in yet'}, ${screenUploads} screen uploads`);
+      showDebug();
+    }
   }
   animate();
 
