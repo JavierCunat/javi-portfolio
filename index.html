@@ -12,7 +12,7 @@
   // started a few seconds in, say so on the page along with whatever errors
   // the browser reported.
   (function () {
-    var errors = [];
+    var errors = window.__macErrors = [];
     window.addEventListener('error', function (e) {
       var t = e.target;
       if (t && t !== window) errors.push('could not load ' + (t.src || t.href || 'a script'));

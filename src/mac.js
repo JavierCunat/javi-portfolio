@@ -68,8 +68,10 @@ export function mountMac(container, options = {}) {
   const t0 = performance.now();
   let stage = 'starting';
   const note = (s) => { stage = s; };
+  let forceDebug = false;   // set when the self-check below finds something wrong
+  let health = '';
   const showDebug = () => {
-    if (!location.search.includes('debug')) return;
+    if (!forceDebug && !location.search.includes('debug')) return;
     let box = document.getElementById('mac-debug');
     if (!box) {
       box = document.createElement('pre');
@@ -77,9 +79,14 @@ export function mountMac(container, options = {}) {
       box.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:9;margin:0;padding:8px 10px;max-width:calc(100% - 16px);background:#fff;border:2px solid #000;font:12px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;pointer-events:none';
       document.body.appendChild(box);
     }
-    box.textContent = [`level ${retry} · ${stage} · ${Math.round(performance.now() - t0)}ms`, ...log, navigator.userAgent].join('\n');
+    box.textContent = [`level ${retry} · ${stage} · ${Math.round(performance.now() - t0)}ms`, health, ...log, navigator.userAgent].filter(Boolean).join('\n');
   };
-  window.addEventListener('error', (e) => { log.push(`error: ${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`); showDebug(); });
+  window.addEventListener('error', (e) => {
+    const line = `error: ${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`;
+    if (log.length < 12 && !log.includes(line)) log.push(line);
+    forceDebug = true;
+    showDebug();
+  });
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ antialias: retry === 0, alpha: true });
@@ -863,6 +870,8 @@ export function mountMac(container, options = {}) {
   let crtOverlay = null;
   let screenUploads = 0;
   let frames = 0;
+  let lastTriangles = 0;   // triangles drawn in the latest frame (the Mac is tens of thousands)
+  let pixelSample = '';    // filled in once by samplePixels(), a few seconds in
 
   // The screen is only repainted (and re-sent to the GPU) when what it shows
   // has changed, or — while something on it is moving — about 30 times a
@@ -1195,6 +1204,8 @@ export function mountMac(container, options = {}) {
 
     renderer.render(scene, camera);
     frames++;
+    lastTriangles = renderer.info.render.triangles;
+    if (!pixelSample && performance.now() - t0 > 5000) pixelSample = samplePixels();
     if (frames === 1 || frames % 30 === 0) {
       note(`rendering: ${frames} frames, model ${modelReady ? 'in' : 'not in yet'}, ${screenUploads} screen uploads`);
       showDebug();
@@ -1202,11 +1213,59 @@ export function mountMac(container, options = {}) {
   }
   animate();
 
+  // ---------- SELF-CHECK ----------
+  // A few seconds in, look at what actually got drawn. If the Macintosh isn't
+  // on screen — nothing rendered, the model never arrived, the camera is
+  // somewhere odd, an error was thrown — put the details on the page so the
+  // cause can be read straight off a screenshot.
+  function samplePixels() {
+    try {
+      const gl = renderer.getContext();
+      const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight;
+      const px = new Uint8Array(4);
+      let drawn = 0, total = 0;
+      for (let j = 1; j <= 5; j++) {
+        for (let i = 1; i <= 5; i++) {
+          gl.readPixels(Math.floor(W * i / 6), Math.floor(H * j / 6), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+          total++;
+          if (px[3] > 0) drawn++;
+        }
+      }
+      return `${drawn}/${total} sample points drawn`;
+    } catch (err) {
+      return `pixel read failed: ${err.message}`;
+    }
+  }
+  const ALWAYS_SHOW_CHECK = true;   // TEMPORARY, while chasing the Safari problem: set to false before publishing
+  function selfCheck() {
+    if (tornDown) return;
+    const f = (v) => (Number.isFinite(v) ? v.toFixed(2) : String(v));
+    const p = camera.position, t = controls.target;
+    const gl = renderer.getContext();
+    const box = new THREE.Box3().setFromObject(macGroup);
+    let seen = '?';
+    try { seen = sessionStorage.getItem(INTRO_SEEN_KEY); } catch { seen = 'blocked'; }
+    health = [
+      `frames ${frames} · triangles ${lastTriangles} · ${pixelSample || 'pixels not sampled'}`,
+      `model ${modelReady ? 'in' : 'NOT in'} · parts ${macGroup.children.length} · size ${f(box.max.x - box.min.x)}x${f(box.max.y - box.min.y)}x${f(box.max.z - box.min.z)}`,
+      `camera ${f(p.x)},${f(p.y)},${f(p.z)} → ${f(t.x)},${f(t.y)},${f(t.z)} · fov ${camera.fov} · intro ${intro ? f(intro.t) : 'done'} · seen ${seen}`,
+      `canvas ${canvas.clientWidth}x${canvas.clientHeight} css, ${gl.drawingBufferWidth}x${gl.drawingBufferHeight} px · dpr ${window.devicePixelRatio} · lost ${gl.isContextLost()}`,
+      (window.__macErrors && window.__macErrors.length) ? `page errors: ${window.__macErrors.slice(0, 4).join(' | ')}` : '',
+    ].filter(Boolean).join('\n');
+    const looksWrong = frames === 0 || !modelReady || lastTriangles < 1000 || /^0\//.test(pixelSample) ||
+      ![p.x, p.y, p.z, t.x, t.y, t.z].every(Number.isFinite) || canvas.clientHeight < 50 ||
+      (window.__macErrors && window.__macErrors.length > 0) || retry > 0;
+    if (looksWrong || ALWAYS_SHOW_CHECK) forceDebug = true;
+    showDebug();
+  }
+  const checkTimers = [setTimeout(selfCheck, 6500), setTimeout(selfCheck, 15000)];
+
   let tornDown = false;
   function teardown() {
     if (tornDown) return;
     tornDown = true;
     clearTimeout(lostTimer);
+    checkTimers.forEach(clearTimeout);
     cancelAnimationFrame(raf);
     ro.disconnect();
     canvas.removeEventListener('pointerdown', onPointerDown);
