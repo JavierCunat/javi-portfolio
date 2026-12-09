@@ -123,16 +123,22 @@ export function mountMac(container, options = {}) {
     else log[lossLine] = line;
     if (losses === 1) lossLine = log.length - 1;
     showDebug();
-    clearTimeout(lostTimer);
-    lostTimer = setTimeout(stepDown, losses >= 2 ? 300 : 1200);
+    if (losses === 1) {
+      lostTimer = setTimeout(stepDown, 1200);        // called off if the context comes back and stays
+    } else if (!stepping) {
+      stepping = true;                               // from here nothing cancels the step down,
+      clearTimeout(lostTimer);                       // however many more losses arrive meanwhile
+      setTimeout(stepDown, 250);
+    }
   });
   renderer.domElement.addEventListener('webglcontextrestored', () => {
     console.warn('[mac] WebGL context restored');
-    if (losses < 2) clearTimeout(lostTimer);   // a single blip: carry on at this level
+    if (!stepping) clearTimeout(lostTimer);   // a single blip: carry on at this level
     lastScreenKey = '';   // repaint the CRT
   });
   let firstLossAt = 0;
   let lossLine = -1;
+  let stepping = false;
 
   try {
     const gl = renderer.getContext();
@@ -1220,6 +1226,9 @@ export function mountMac(container, options = {}) {
     }
     controls.update();   // applies damping/inertia
 
+    // Drawing on a lost context makes three.js throw (it gets null shaders
+    // back), so sit the frame out until the context is back or replaced.
+    if (renderer.getContext().isContextLost()) return;
     renderer.render(scene, camera);
     frames++;
     lastTriangles = renderer.info.render.triangles;
