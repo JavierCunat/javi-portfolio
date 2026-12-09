@@ -96,26 +96,43 @@ export function mountMac(container, options = {}) {
     return { destroy() {} };
   }
   let lostTimer = 0;
+  let losses = 0;           // how many times this attempt has had its context taken away
+  let givenUp = false;
   let replacement = null;   // the rebuilt scene, once this one has been given up on
+  // Safari can hand the context straight back and then take it away again, over
+  // and over, so a restore doesn't mean the trouble is over: one loss gets a
+  // moment to recover by itself, a second loss moves on to the next lighter
+  // level, and running out of levels stops the 3D view with an explanation.
+  function stepDown() {
+    if (tornDown || givenUp) return;
+    if (retry < MAX_RETRIES) {
+      teardown();
+      replacement = mountMac(container, { ...options, _retry: retry + 1, _log: log });
+    } else {
+      givenUp = true;
+      cancelAnimationFrame(raf);
+      showProblem("Your browser keeps shutting off 3D graphics for this page. That usually means another app is using the graphics card heavily (a 3D editor, video editor or game). Close it and refresh to bring the Macintosh back.");
+      showDebug();
+    }
+  }
   renderer.domElement.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
-    log.push(`level ${retry}: context lost ${Math.round(performance.now() - t0)}ms in, at "${stage}"${e.statusMessage ? ` (${e.statusMessage})` : ''}`);
-    console.warn('[mac]', log[log.length - 1]);
+    losses++;
+    const line = `level ${retry}: context lost x${losses}, first ${losses === 1 ? Math.round(performance.now() - t0) : firstLossAt}ms in, at "${stage}"${e.statusMessage ? ` (${e.statusMessage})` : ''}`;
+    if (losses === 1) { firstLossAt = Math.round(performance.now() - t0); log.push(line); console.warn('[mac]', line); }
+    else log[lossLine] = line;
+    if (losses === 1) lossLine = log.length - 1;
     showDebug();
-    lostTimer = setTimeout(() => {
-      if (retry < MAX_RETRIES) {
-        teardown();
-        replacement = mountMac(container, { ...options, _retry: retry + 1, _log: log });
-      } else {
-        showProblem('The 3D view was shut off by the browser. Closing other heavy tabs or apps and refreshing usually brings the Macintosh back.');
-      }
-    }, 1200);
+    clearTimeout(lostTimer);
+    lostTimer = setTimeout(stepDown, losses >= 2 ? 300 : 1200);
   });
   renderer.domElement.addEventListener('webglcontextrestored', () => {
     console.warn('[mac] WebGL context restored');
-    clearTimeout(lostTimer);
+    if (losses < 2) clearTimeout(lostTimer);   // a single blip: carry on at this level
     lastScreenKey = '';   // repaint the CRT
   });
+  let firstLossAt = 0;
+  let lossLine = -1;
 
   try {
     const gl = renderer.getContext();
@@ -1157,6 +1174,7 @@ export function mountMac(container, options = {}) {
   let raf = 0;
 
   function animate() {
+    if (givenUp) return;
     raf = requestAnimationFrame(animate);
     const dt = Math.min(clock.getDelta(), 0.1);   // a long frame (model parsing) shouldn't skip the boot
 
