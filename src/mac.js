@@ -1236,7 +1236,7 @@ export function mountMac(container, options = {}) {
       return `pixel read failed: ${err.message}`;
     }
   }
-  const ALWAYS_SHOW_CHECK = true;   // TEMPORARY, while chasing the Safari problem: set to false before publishing
+  const ALWAYS_SHOW_CHECK = false;   // flip to true to show the self-check box to everyone
   function selfCheck() {
     if (tornDown) return;
     const f = (v) => (Number.isFinite(v) ? v.toFixed(2) : String(v));
