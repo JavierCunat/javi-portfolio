@@ -19,6 +19,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
  * returns { destroy }
  */
 export function mountMac(container, options = {}) {
+  window.__macStarted = true;   // tells the fallback script in index.html the code is running
   const PROJECTS = options.projects || [
     { name: 'aws · 26',              desc: 'ebs snapshots, instant access',       logo: 'aws' },
     { name: 'salesforce · 26',       desc: 'networking policy hydration tool',    logo: 'salesforce' },

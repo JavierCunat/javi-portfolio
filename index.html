@@ -6,6 +6,32 @@
 <title>Javi Cunat</title>
 <meta name="description" content="Javi Cunat — cs student at stanford building across infra, AI, and products people actually use." />
 <link rel="stylesheet" href="/src/style.css" />
+<script>
+  // Runs before anything else, without modules, so it still works when the
+  // page's real code fails to load or parse. If the Macintosh code hasn't
+  // started a few seconds in, say so on the page along with whatever errors
+  // the browser reported.
+  (function () {
+    var errors = [];
+    window.addEventListener('error', function (e) {
+      var t = e.target;
+      if (t && t !== window) errors.push('could not load ' + (t.src || t.href || 'a script'));
+      else errors.push((e.message || 'error') + ' (' + String(e.filename || '').split('/').pop() + ':' + e.lineno + ')');
+    }, true);
+    window.addEventListener('unhandledrejection', function (e) {
+      errors.push(String((e.reason && e.reason.message) || e.reason));
+    });
+    setTimeout(function () {
+      if (window.__macStarted) return;
+      var hint = document.getElementById('hint');
+      if (!hint) return;
+      hint.className = 'hint problem';
+      hint.textContent = "This page's code didn't start. " +
+        (errors.length ? errors.slice(0, 3).join(' | ') + '.' : 'The browser reported no error.') +
+        ' Try emptying the cache and refreshing.';
+    }, 4000);
+  })();
+</script>
 </head>
 <body class="home">
 
