@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { ejectSound } from './click.js';
+import { ejectSound, bootBeep } from './click.js';
 
 /**
  * mountMac(container, options) — mounts the Macintosh scene
@@ -222,7 +222,7 @@ export function mountMac(container, options = {}) {
   {
     const shell = new THREE.Mesh(
       new THREE.BoxGeometry(DISK.w, DISK.t, DISK.len),
-      new THREE.MeshStandardMaterial({ color: 0x4a3fb5, roughness: 0.55, metalness: 0.05 })
+      new THREE.MeshStandardMaterial({ color: 0xc6c2b6, roughness: 0.6, metalness: 0.02 })   // the putty grey of Apple's own disks
     );
     shell.castShadow = true;
     floppy.add(shell);
@@ -239,13 +239,14 @@ export function mountMac(container, options = {}) {
     const lc = document.createElement('canvas');
     lc.width = 384; lc.height = 240;
     const g = lc.getContext('2d');
-    g.fillStyle = '#fbfaf4'; g.fillRect(0, 0, 384, 240);
-    g.fillStyle = '#4a3fb5'; g.fillRect(0, 0, 384, 30);
-    g.strokeStyle = '#b9b6c9'; g.lineWidth = 2;
-    for (const y of [150, 185, 220]) { g.beginPath(); g.moveTo(22, y); g.lineTo(362, y); g.stroke(); }
-    g.fillStyle = '#1b1830';
-    g.font = 'italic 700 78px ui-serif, Georgia, serif';
-    g.fillText('javi', 24, 118);
+    g.fillStyle = '#fdfcf8'; g.fillRect(0, 0, 384, 240);
+    g.fillStyle = '#1b1a18';
+    g.font = '600 70px "Apple Garamond", Garamond, "Iowan Old Style", ui-serif, Georgia, serif';
+    g.fillText('javi', 26, 92);
+    g.font = '400 30px "Apple Garamond", Garamond, "Iowan Old Style", ui-serif, Georgia, serif';
+    g.fillText('System Disk', 28, 136);
+    g.strokeStyle = '#c9c6bc'; g.lineWidth = 2;
+    for (const y of [176, 208]) { g.beginPath(); g.moveTo(26, y); g.lineTo(358, y); g.stroke(); }
     const labelTex = new THREE.CanvasTexture(lc);
     labelTex.colorSpace = THREE.SRGBColorSpace;
     const label = new THREE.Mesh(
@@ -407,6 +408,7 @@ export function mountMac(container, options = {}) {
       controls.update();
     }
     startIntro();
+    if (retry === 0) bootBeep();   // the power-on beep, as the boot screen starts
     modelReady = true;   // start the boot sequence now that there's a screen to show it on
   }, undefined, (err) => {
     console.error('[mac] could not load /macintosh.glb:', err);

@@ -48,6 +48,43 @@ function click({ tone, thump, level, length }) {
   body.stop(now + length * 2 + 0.01);
 }
 
+// The original Macintosh's power-on beep: a 600 Hz square wave that starts
+// buzzy and smooths away to nothing. The real ROM made it by averaging the
+// samples of a square wave over and over; a low-pass filter sweeping shut
+// while the volume falls gives the same shape.
+// Browsers won't play sound before the visitor has clicked or pressed a key,
+// so if it can't play right away it waits for that first click or key.
+let beepWaiting = false;
+function playBootBeep() {
+  const now = audio.currentTime;
+  const tone = audio.createOscillator();
+  tone.type = 'square';
+  tone.frequency.value = 600;
+  const smooth = audio.createBiquadFilter();
+  smooth.type = 'lowpass';
+  smooth.frequency.setValueAtTime(9000, now);
+  smooth.frequency.exponentialRampToValueAtTime(500, now + 1.1);
+  const gain = audio.createGain();
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(0.16, now + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 1.25);
+  tone.connect(smooth).connect(gain).connect(audio.destination);
+  tone.start(now);
+  tone.stop(now + 1.3);
+}
+export function bootBeep() {
+  if (!audio && !setup()) return;
+  if (audio.state === 'running') playBootBeep();
+  else beepWaiting = true;
+}
+function onFirstGesture() {
+  if (!beepWaiting || !audio) return;
+  beepWaiting = false;
+  audio.resume().then(playBootBeep).catch(() => {});
+}
+window.addEventListener('pointerdown', onFirstGesture, true);
+window.addEventListener('keydown', onFirstGesture, true);
+
 // The drive spitting a disk out (a short motor whirr, then the clunk of the
 // spring) or swallowing one (two clicks as it seats).
 export function ejectSound(out) {
