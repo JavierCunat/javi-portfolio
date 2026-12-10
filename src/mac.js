@@ -632,12 +632,7 @@ export function mountMac(container, options = {}) {
   ];
   const ABOUT = options.about || [
     "*javi's Macintosh",
-    'javiercunat.com',
-    '',
-    'Apple Macintosh 128K (M0001)',
-    'January 1984',
-    '68000 at 8 MHz, 128K memory',
-    '9-inch screen, 400K disk',
+    'Apple Macintosh 128K (1984)',
     '',
     '3D model by Daz on Sketchfab',
     'CC BY-NC 4.0',
