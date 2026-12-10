@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { ejectSound, bootBeep } from './click.js';
+import { ejectSound, bootBeep, switchSound } from './click.js';
 
 /**
  * mountMac(container, options) — mounts the Macintosh scene
@@ -205,8 +205,10 @@ export function mountMac(container, options = {}) {
   // each clickable thing here with a handler — a single click-ray picks the
   // nearest one. e.g. registerInteractable(deskLampMesh, () => toggleLamp())
   const interactables = [];
-  function registerInteractable(object, onClick, isActive, glassOnly = false) {
-    interactables.push({ object, onClick, isActive, glassOnly });
+  // `from` says which side a click has to come from: 'glass' (the outward
+  // face of the screen), 'front' or 'back' of the Mac.
+  function registerInteractable(object, onClick, isActive, from = 'front') {
+    interactables.push({ object, onClick, isActive, from });
   }
 
   // ---------- FLOPPY DISK ----------
@@ -267,6 +269,26 @@ export function mountMac(container, options = {}) {
   );
   slotPad.position.set(SLOT.x, SLOT.y - 0.008, SLOT.front + 0.016);
   macGroup.add(slotPad);
+
+  // ---------- POWER ----------
+  let powerSwitch = null;   // the rocker's pivot, once the model has loaded
+  let powerOn = true;
+  let offT = 1;             // 0 → 1 as the picture collapses after switching off
+  function togglePower() {
+    powerOn = !powerOn;
+    switchSound();
+    if (powerSwitch) powerSwitch.rotation.x = powerOn ? 0 : 0.22;
+    idleT = 0;
+    if (powerOn) {
+      screenState = 'boot';   // comes back the way it does at page load
+      bootT = 0;
+      current = null;
+      bootBeep();
+    } else {
+      screenState = 'off';
+      offT = 0;
+    }
+  }
 
   let floppyOut = false;
   let floppyT = 0;   // 0 = inside, 1 = ejected
@@ -366,6 +388,21 @@ export function mountMac(container, options = {}) {
 
     macGroup.add(model);
 
+    // The power switch: the small white rocker on the back of the case. It is
+    // its own mesh, so it gets a pivot at its middle to rock on, and a click
+    // from behind the Mac turns the screen off and on.
+    const rocker = model.getObjectByName('Computer_Whiteplastic_0');
+    if (rocker && rocker.parent) {
+      macGroup.updateMatrixWorld(true);
+      const middle = new THREE.Box3().setFromObject(rocker).getCenter(new THREE.Vector3());
+      const pivot = new THREE.Group();
+      rocker.parent.add(pivot);
+      pivot.position.copy(rocker.parent.worldToLocal(middle));
+      pivot.attach(rocker);
+      powerSwitch = pivot;
+      registerInteractable(rocker, togglePower, undefined, 'back');
+    }
+
     // The mouse's button is its own mesh, so it can be pushed down on a click.
     const button = model.getObjectByName('Mouse_Darkplastic_0');
     if (button && button.parent) {
@@ -391,7 +428,7 @@ export function mountMac(container, options = {}) {
     if (found) {
       found.material = screenMat;
       screenMesh = found;
-      registerInteractable(found, clickScreen, screenTarget, true);
+      registerInteractable(found, clickScreen, screenTarget, 'glass');
     }
     // The model's bounding box includes the mouse and its cable, so the Mac
     // itself sits left of the origin. Orbit and zoom around the middle of the
@@ -745,8 +782,6 @@ export function mountMac(container, options = {}) {
       ctx.fillRect(x + 112, rowY + 3, ctx.measureText(v).width, 1);   // underlined: it's a link
       ctx.fillRect(x + 16, rowY + 12, w - 32, 1);
     });
-    ctx.font = `12px ${FONT}`;
-    ctx.fillText('click one to open it.', x + 16, contactRowY(CONTACT.length) + 6);
   }
 
   // The Contact row under a point on the glass, if its window is open.
@@ -960,6 +995,29 @@ export function mountMac(container, options = {}) {
     }
   }
 
+  // Switched off: the picture collapses to a bright line, then to a dot that
+  // fades, the way a CRT loses its image. After that the glass is just dark.
+  function drawOff(ctx, t) {
+    ctx.fillStyle = '#0b0b0a';
+    ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+    if (t >= 1) return;
+    const cx = SCREEN_W / 2, cy = SCREEN_H / 2;
+    ctx.fillStyle = '#fff';
+    if (t < 0.35) {
+      const k = 1 - t / 0.35;                       // picture squashing down to a line
+      const h = Math.max(3, SCREEN_H * k * k * k);
+      ctx.fillRect(0, cy - h / 2, SCREEN_W, h);
+    } else if (t < 0.6) {
+      const k = 1 - (t - 0.35) / 0.25;              // line pulling in to a dot
+      const w = Math.max(6, SCREEN_W * k * k);
+      ctx.fillRect(cx - w / 2, cy - 1.5, w, 3);
+    } else {
+      ctx.globalAlpha = 1 - (t - 0.6) / 0.4;        // dot fading out
+      ctx.beginPath(); ctx.arc(cx, cy, 3.5, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+  }
+
   let crtOverlay = null;
   let screenUploads = 0;
   let frames = 0;
@@ -973,12 +1031,13 @@ export function mountMac(container, options = {}) {
   let sinceScreenDraw = 0;
   function screenIsMoving() {
     if (screenState === 'boot' || screenState === 'stars') return true;
+    if (screenState === 'off') return offT < 1;
     if (screenState === 'open' && openT < 1) return true;
     return screenState === 'open' && current.id === 'apps' && !reduceMotion;
   }
   function screenKey() {
     const logosIn = Object.values(logoImages).filter(i => i.complete).length;
-    return [screenState, current && current.id, openT >= 1, appSel, clockText(), logosIn].join('|');
+    return [screenState, current && current.id, openT >= 1, offT >= 1, appSel, clockText(), logosIn].join('|');
   }
   function updateScreen(dt) {
     sinceScreenDraw += dt;
@@ -998,6 +1057,8 @@ export function mountMac(container, options = {}) {
 
     if (screenState === 'boot') {
       drawBoot(sctx, bootT);
+    } else if (screenState === 'off') {
+      drawOff(sctx, offT);
     } else if (screenState === 'stars') {
       drawStars(sctx, dt);
     } else {
@@ -1058,7 +1119,7 @@ export function mountMac(container, options = {}) {
   // What a click at this point of the glass would do: an ITEM to open,
   // 'close', 'wake', or null for nothing.
   function screenTarget(hit) {
-    if (screenState === 'boot') return null;
+    if (screenState === 'boot' || screenState === 'off') return null;
     if (screenState === 'stars') return 'wake';
     const pt = screenPoint(hit);
     if (!pt) return null;
@@ -1119,11 +1180,12 @@ export function mountMac(container, options = {}) {
       // With a free camera you can get behind the Mac. The screen only counts
       // hits on the side of the glass that faces out the front (+z); everything
       // else only counts when the click comes from in front.
-      if (hits.length && it.glassOnly && hits[0].face) {
+      if (hits.length && it.from === 'glass' && hits[0].face) {
         const n = hits[0].face.normal.clone().transformDirection(hits[0].object.matrixWorld);
         if (n.z < 0.2) continue;
       }
-      if (hits.length && !it.glassOnly && raycaster.ray.direction.z > -0.1) continue;
+      if (hits.length && it.from === 'front' && raycaster.ray.direction.z > -0.1) continue;
+      if (hits.length && it.from === 'back' && raycaster.ray.direction.z < 0.1) continue;
       if (hits.length && hits[0].distance < bestDist) {
         bestDist = hits[0].distance;
         best = { onClick: it.onClick, isActive: it.isActive, hit: hits[0] };
@@ -1261,6 +1323,7 @@ export function mountMac(container, options = {}) {
       if (bootT >= 1.2) screenState = 'desktop';
     }
     if (screenState === 'open' && openT < 1) openT = Math.min(1, openT + dt * 2.6);
+    if (screenState === 'off' && offT < 1) offT = Math.min(1, offT + dt / 0.7);
     if (screenState === 'open' && current.id === 'apps' && openT >= 1) {
       appT += dt;
       if (appAuto && !reduceMotion && appT > 6) { appSel = (appSel + 1) % APPS.length; appT = 0; }

@@ -85,6 +85,11 @@ function onFirstGesture() {
 window.addEventListener('pointerdown', onFirstGesture, true);
 window.addEventListener('keydown', onFirstGesture, true);
 
+// The heavy rocker switch on the back of the case.
+export function switchSound() {
+  click({ tone: 900, thump: 80, level: 0.5, length: 0.05 });
+}
+
 // The drive spitting a disk out (a short motor whirr, then the clunk of the
 // spring) or swallowing one (two clicks as it seats).
 export function ejectSound(out) {
