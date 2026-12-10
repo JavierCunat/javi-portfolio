@@ -276,6 +276,8 @@ export function mountMac(container, options = {}) {
   let offT = 1;             // 0 → 1 as the picture collapses after switching off
   function togglePower() {
     powerOn = !powerOn;
+    menuOpen = -1;
+    dialog = null;
     switchSound();
     if (powerSwitch) powerSwitch.rotation.x = powerOn ? 0 : 0.22;
     idleT = 0;
@@ -492,16 +494,186 @@ export function mountMac(container, options = {}) {
     return `${h}:${m} ${ap}`;
   }
 
+  // ---------- MENU BAR ----------
+  // The menus work the way they did on the Macintosh: click a title and it
+  // drops down; click an item to choose it, or anywhere else to put the menu
+  // away. Items that make no sense right now are dimmed, as they were.
+  // Each item: [label, action] — action null draws a divider, and an optional
+  // third entry is a function saying whether the item is available.
+  let expSort = 'date';       // how the Experience window is ordered
+  let dialog = null;          // lines of the alert box on screen, if any
+  const windowUp = () => screenState === 'open';
+  const never = () => false;
+  function openItem(id) {
+    current = ITEMS.find(it => it.id === id);
+    screenState = 'open';
+    openT = 0;
+    appT = 0;
+  }
+  function closeWindow() {
+    screenState = 'desktop';
+    current = null;
+  }
+  function restart() {
+    closeWindow();
+    screenState = 'boot';
+    bootT = 0;
+    bootBeep();
+  }
+  const MENUS = [
+    { title: '', items: [
+      ['About This Macintosh…', () => { dialog = ABOUT; }],
+    ] },
+    { title: 'File', items: [
+      ['Open Experience', () => openItem('projects')],
+      ['Open Apps',       () => openItem('apps')],
+      ['Open Read Me',    () => openItem('readme')],
+      ['Open Contact',    () => openItem('contact')],
+      null,
+      ['Close',           closeWindow, windowUp],
+    ] },
+    { title: 'Edit', items: [   // nothing on this desktop can be selected, so, as on the real thing, all dim
+      ['Undo', null, never],
+      null,
+      ['Cut', null, never],
+      ['Copy', null, never],
+      ['Paste', null, never],
+      ['Clear', null, never],
+    ] },
+    { title: 'View', items: [
+      ['by Name', () => { expSort = 'name'; openItem('projects'); }, null, () => expSort === 'name'],
+      ['by Date', () => { expSort = 'date'; openItem('projects'); }, null, () => expSort === 'date'],
+    ] },
+    { title: 'Special', items: [
+      ['Clean Up',    closeWindow, windowUp],
+      ['Empty Trash', () => { dialog = ['The Trash is empty.']; }],
+      ['Eject',       () => toggleFloppy(), () => !floppyOut],
+      null,
+      ['Restart',     restart],
+      ['Shut Down',   () => togglePower()],
+    ] },
+  ];
+  const ABOUT = options.about || [
+    "*javi's Macintosh",
+    'javiercunat.com',
+    '',
+    'Macintosh 128K model by Daz',
+    'on Sketchfab, CC BY-NC 4.0',
+  ];
+  const BAR_H = 32, ITEM_H = 21, DIVIDER_H = 9;
+  const MENU_FONT = `bold 15px ${FONT}`;
+  let menuOpen = -1;          // index into MENUS, or -1
+  let menuHover = -1;         // index of the item under the pointer in the open menu
+
+  // Where each title sits in the bar, and how big its drop-down is.
+  let menuGeometry = null;
+  function layoutMenus() {
+    if (menuGeometry) return menuGeometry;
+    sctx.save();
+    let x = 50;
+    menuGeometry = MENUS.map((menu) => {
+      sctx.font = `bold 18px ${FONT}`;
+      const tw = menu.title ? sctx.measureText(menu.title).width : 16;
+      const tx = menu.title ? x : 14;
+      if (menu.title) x += tw + 30;
+      sctx.font = MENU_FONT;
+      const w = Math.max(...menu.items.filter(Boolean).map(it => sctx.measureText(it[0]).width)) + 44;
+      const h = menu.items.reduce((sum, it) => sum + (it ? ITEM_H : DIVIDER_H), 0) + 6;
+      return { tx, tw, x: Math.min(tx - 10, SCREEN_W - w - 6), w, h };
+    });
+    sctx.restore();
+    return menuGeometry;
+  }
+  const itemEnabled = (it) => !!it && !!it[1] && (!it[2] || it[2]());
+
   function drawMenuBar(ctx) {
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, SCREEN_W, 32);
-    ctx.fillStyle = '#000'; ctx.fillRect(0, 30, SCREEN_W, 2);
-    ctx.fillRect(14, 8, 16, 18);
+    const geo = layoutMenus();
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, SCREEN_W, BAR_H);
+    ctx.fillStyle = '#000'; ctx.fillRect(0, BAR_H - 2, SCREEN_W, 2);
     ctx.textAlign = 'left';
-    ctx.font = `bold 18px ${FONT}`;
-    ctx.fillText('File   Edit   View   Special', 50, 22);
+    MENUS.forEach((menu, i) => {
+      const g = geo[i];
+      const open = i === menuOpen;
+      if (open) { ctx.fillStyle = '#000'; ctx.fillRect(g.tx - 10, 0, g.tw + 20, BAR_H - 2); }
+      ctx.fillStyle = open ? '#fff' : '#000';
+      if (menu.title) {
+        ctx.font = `bold 18px ${FONT}`;
+        ctx.fillText(menu.title, g.tx, 22);
+      } else {
+        ctx.fillRect(g.tx, 8, 16, 18);
+      }
+    });
+    ctx.fillStyle = '#000';
     ctx.font = `16px ${FONT}`;
     ctx.textAlign = 'right';
     ctx.fillText(clockText(), SCREEN_W - 14, 22);
+    ctx.textAlign = 'left';
+  }
+
+  function drawOpenMenu(ctx) {
+    if (menuOpen < 0) return;
+    const g = layoutMenus()[menuOpen];
+    const top = BAR_H - 2;
+    ctx.fillStyle = '#000'; ctx.fillRect(g.x + 3, top + 3, g.w, g.h);       // hard shadow
+    ctx.fillStyle = '#fff'; ctx.fillRect(g.x, top, g.w, g.h);
+    ctx.strokeStyle = '#000'; ctx.lineWidth = 2; ctx.strokeRect(g.x, top, g.w, g.h);
+    ctx.font = MENU_FONT;
+    let y = top + 4;
+    MENUS[menuOpen].items.forEach((it, i) => {
+      if (!it) {
+        ctx.fillStyle = '#000';
+        for (let dx = 2; dx < g.w - 2; dx += 4) ctx.fillRect(g.x + dx, y + 4, 2, 1);   // dotted divider
+        y += DIVIDER_H;
+        return;
+      }
+      const on = itemEnabled(it);
+      const lit = on && i === menuHover;
+      if (lit) { ctx.fillStyle = '#000'; ctx.fillRect(g.x + 1, y, g.w - 2, ITEM_H); }
+      ctx.fillStyle = lit ? '#fff' : on ? '#000' : '#9a9a9a';
+      if (it[3] && it[3]()) ctx.fillText('✓', g.x + 8, y + 15);
+      ctx.fillText(it[0], g.x + 26, y + 15);
+      y += ITEM_H;
+    });
+  }
+
+  // The item of the open menu under a point, or -1.
+  function menuItemAt(pt) {
+    if (menuOpen < 0) return -1;
+    const g = layoutMenus()[menuOpen];
+    if (pt.x < g.x || pt.x > g.x + g.w) return -1;
+    let y = BAR_H + 2;
+    const items = MENUS[menuOpen].items;
+    for (let i = 0; i < items.length; i++) {
+      const h = items[i] ? ITEM_H : DIVIDER_H;
+      if (items[i] && pt.y >= y && pt.y < y + h) return i;
+      y += h;
+    }
+    return -1;
+  }
+  // The menu title under a point, or -1.
+  function menuTitleAt(pt) {
+    if (pt.y < 0 || pt.y > BAR_H + 2) return -1;
+    return layoutMenus().findIndex(g => pt.x >= g.tx - 12 && pt.x <= g.tx + g.tw + 12);
+  }
+
+  // A plain alert box in the middle of the screen; any click puts it away.
+  function drawDialog(ctx) {
+    if (!dialog) return;
+    const w = 300, h = 60 + dialog.length * 20;
+    const x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2 - 6;
+    ctx.fillStyle = '#000'; ctx.fillRect(x + 4, y + 4, w, h);
+    ctx.fillStyle = '#fff'; ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = '#000';
+    ctx.lineWidth = 2; ctx.strokeRect(x, y, w, h);
+    ctx.lineWidth = 1; ctx.strokeRect(x + 5.5, y + 5.5, w - 11, h - 11);
+    drawLines(ctx, x + 24, y + 38, dialog);
+    const bw = 62, bh = 22, bx = x + w - bw - 20, by = y + h - bh - 16;
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 7); ctx.stroke();
+    ctx.fillStyle = '#000';
+    ctx.font = `bold 14px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.fillText('OK', bx + bw / 2, by + 16);
     ctx.textAlign = 'left';
   }
 
@@ -656,8 +828,11 @@ export function mountMac(container, options = {}) {
   }
 
   function drawProjects(ctx, x, y, w) {
-    drawInfoStrip(ctx, x, y, w, `${PROJECTS.length} items`);
-    PROJECTS.forEach((p, i) => {
+    drawInfoStrip(ctx, x, y, w, `${PROJECTS.length} items, by ${expSort}`);
+    const rows = expSort === 'name'
+      ? PROJECTS.slice().sort((p, q) => p.name.localeCompare(q.name))
+      : PROJECTS;   // the list is written newest first
+    rows.forEach((p, i) => {
       const rowY = y + 52 + i * 41;
       const img = p.logo && logoImages[p.logo];
       if (img && img.complete && img.naturalWidth) drawLogo(ctx, img, x + 10, rowY - 15, 44, 28);
@@ -1037,7 +1212,8 @@ export function mountMac(container, options = {}) {
   }
   function screenKey() {
     const logosIn = Object.values(logoImages).filter(i => i.complete).length;
-    return [screenState, current && current.id, openT >= 1, offT >= 1, appSel, clockText(), logosIn].join('|');
+    return [screenState, current && current.id, openT >= 1, offT >= 1, appSel, clockText(), logosIn,
+      menuOpen, menuHover, dialog && dialog.length, expSort, floppyOut].join('|');
   }
   function updateScreen(dt) {
     sinceScreenDraw += dt;
@@ -1064,6 +1240,8 @@ export function mountMac(container, options = {}) {
     } else {
       drawDesktop(sctx);
       if (screenState === 'open') drawWindow(sctx, current, openT);
+      drawDialog(sctx);
+      drawOpenMenu(sctx);
     }
 
     // Scanlines + vignette, painted once and stamped over every frame
@@ -1123,6 +1301,14 @@ export function mountMac(container, options = {}) {
     if (screenState === 'stars') return 'wake';
     const pt = screenPoint(hit);
     if (!pt) return null;
+    if (dialog) return 'dismiss';
+    if (menuOpen >= 0) {
+      const item = menuItemAt(pt);
+      if (item >= 0) return itemEnabled(MENUS[menuOpen].items[item]) ? { menuItem: item } : null;
+    }
+    const title = menuTitleAt(pt);
+    if (title >= 0) return { menu: title };
+    if (menuOpen >= 0) return 'menu-away';
     if (screenState === 'open' && openT >= 1 &&
         pt.x > WIN.x - 6 && pt.x < WIN.x + 44 && pt.y > WIN.y - 8 && pt.y < WIN.y + 30) return 'close';
     const link = contactLinkAt(pt) || appTargetAt(pt);
@@ -1138,6 +1324,21 @@ export function mountMac(container, options = {}) {
     if (!target) return;
     idleT = 0;
     if (target === 'wake') { screenState = current ? 'open' : 'desktop'; return; }
+    if (target === 'dismiss') { dialog = null; return; }
+    if (target === 'menu-away') { menuOpen = -1; return; }
+    if (target.menu !== undefined) {                             // a menu title: open it, or shut it if it's open
+      menuOpen = menuOpen === target.menu ? -1 : target.menu;
+      menuHover = -1;
+      document.getElementById('hint')?.classList.add('hidden');
+      return;
+    }
+    if (target.menuItem !== undefined) {                         // an item in the open menu
+      const run = MENUS[menuOpen].items[target.menuItem][1];
+      menuOpen = -1;
+      menuHover = -1;
+      run();
+      return;
+    }
     if (target === 'stars') { screenState = 'stars'; return; }   // the Trash
     if (target.app !== undefined) {                              // pick a game in Apps
       appSel = target.app;
@@ -1188,7 +1389,7 @@ export function mountMac(container, options = {}) {
       if (hits.length && it.from === 'back' && raycaster.ray.direction.z < 0.1) continue;
       if (hits.length && hits[0].distance < bestDist) {
         bestDist = hits[0].distance;
-        best = { onClick: it.onClick, isActive: it.isActive, hit: hits[0] };
+        best = { onClick: it.onClick, isActive: it.isActive, from: it.from, hit: hits[0] };
       }
     }
     return best;
@@ -1249,6 +1450,10 @@ export function mountMac(container, options = {}) {
   }
   function onMove(e) {
     const over = pickInteractable(e);
+    if (menuOpen >= 0) {   // light up the menu item under the pointer
+      const pt = over && over.from === 'glass' ? screenPoint(over.hit) : null;
+      menuHover = pt ? menuItemAt(pt) : -1;
+    }
     const active = over && (!over.isActive || over.isActive(over.hit));
     document.body.style.cursor = active ? 'pointer' : 'default';
   }
@@ -1330,7 +1535,7 @@ export function mountMac(container, options = {}) {
     }
     if (!reduceMotion && (screenState === 'desktop' || screenState === 'open')) {
       idleT += dt;
-      if (idleT > SCREENSAVER_AFTER) screenState = 'stars';
+      if (idleT > SCREENSAVER_AFTER) { screenState = 'stars'; menuOpen = -1; dialog = null; }
     }
     updateScreen(dt);
 
