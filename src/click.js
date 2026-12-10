@@ -48,6 +48,34 @@ function click({ tone, thump, level, length }) {
   body.stop(now + length * 2 + 0.01);
 }
 
+// The drive spitting a disk out (a short motor whirr, then the clunk of the
+// spring) or swallowing one (two clicks as it seats).
+export function ejectSound(out) {
+  if (!audio && !setup()) return;
+  if (audio.state === 'suspended') audio.resume();
+  const now = audio.currentTime;
+  if (out) {
+    const motor = audio.createOscillator();
+    motor.type = 'sawtooth';
+    motor.frequency.setValueAtTime(70, now);
+    motor.frequency.linearRampToValueAtTime(130, now + 0.16);
+    const low = audio.createBiquadFilter();
+    low.type = 'lowpass';
+    low.frequency.value = 600;
+    const gain = audio.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.12, now + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    motor.connect(low).connect(gain).connect(audio.destination);
+    motor.start(now);
+    motor.stop(now + 0.22);
+    setTimeout(() => click({ tone: 1300, thump: 110, level: 0.45, length: 0.04 }), 170);
+  } else {
+    setTimeout(() => click({ tone: 1800, thump: 140, level: 0.3, length: 0.025 }), 200);
+    setTimeout(() => click({ tone: 1100, thump: 95, level: 0.4, length: 0.04 }), 330);
+  }
+}
+
 const press   = () => click({ tone: 2400, thump: 170, level: 0.35, length: 0.022 });
 const release = () => click({ tone: 3400, thump: 230, level: 0.2,  length: 0.014 });
 

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { ejectSound } from './click.js';
 
 /**
  * mountMac(container, options) — mounts the Macintosh scene
@@ -204,9 +205,76 @@ export function mountMac(container, options = {}) {
   // each clickable thing here with a handler — a single click-ray picks the
   // nearest one. e.g. registerInteractable(deskLampMesh, () => toggleLamp())
   const interactables = [];
-  function registerInteractable(object, onClick, isActive) {
-    interactables.push({ object, onClick, isActive });
+  function registerInteractable(object, onClick, isActive, glassOnly = false) {
+    interactables.push({ object, onClick, isActive, glassOnly });
   }
+
+  // ---------- FLOPPY DISK ----------
+  // Clicking the disk slot on the front of the Mac ejects a 3.5" floppy;
+  // clicking the slot or the disk again pushes it back in. The model has no
+  // disk of its own, so this one is built here. SLOT is where the model's
+  // slot sits in world space (measured by ray-casting the front of the case).
+  const SLOT = { x: -0.122, y: 0.120, front: 0.652 };
+  const DISK = { w: 0.47, t: 0.016, len: 0.49 };
+  const DISK_IN = SLOT.front - 0.03 - DISK.len / 2;   // z of the disk's centre when fully inside
+  const DISK_TRAVEL = 0.31;                           // how far it slides out
+  const floppy = new THREE.Group();
+  {
+    const shell = new THREE.Mesh(
+      new THREE.BoxGeometry(DISK.w, DISK.t, DISK.len),
+      new THREE.MeshStandardMaterial({ color: 0x4a3fb5, roughness: 0.55, metalness: 0.05 })
+    );
+    shell.castShadow = true;
+    floppy.add(shell);
+
+    // the metal shutter, on the end that goes in first
+    const shutter = new THREE.Mesh(
+      new THREE.BoxGeometry(DISK.w * 0.46, DISK.t * 1.12, DISK.len * 0.3),
+      new THREE.MeshStandardMaterial({ color: 0xc9cbd1, roughness: 0.3, metalness: 0.85 })
+    );
+    shutter.position.set(DISK.w * 0.07, 0, -DISK.len / 2 + DISK.len * 0.15);
+    floppy.add(shutter);
+
+    // the paper label, on the end that comes out first
+    const lc = document.createElement('canvas');
+    lc.width = 384; lc.height = 240;
+    const g = lc.getContext('2d');
+    g.fillStyle = '#fbfaf4'; g.fillRect(0, 0, 384, 240);
+    g.fillStyle = '#4a3fb5'; g.fillRect(0, 0, 384, 30);
+    g.strokeStyle = '#b9b6c9'; g.lineWidth = 2;
+    for (const y of [150, 185, 220]) { g.beginPath(); g.moveTo(22, y); g.lineTo(362, y); g.stroke(); }
+    g.fillStyle = '#1b1830';
+    g.font = 'italic 700 78px ui-serif, Georgia, serif';
+    g.fillText('javi', 24, 118);
+    const labelTex = new THREE.CanvasTexture(lc);
+    labelTex.colorSpace = THREE.SRGBColorSpace;
+    const label = new THREE.Mesh(
+      new THREE.PlaneGeometry(DISK.w * 0.76, DISK.len * 0.46),
+      new THREE.MeshStandardMaterial({ map: labelTex, roughness: 0.9 })
+    );
+    label.rotation.x = -Math.PI / 2;
+    label.position.set(0, DISK.t / 2 + 0.0008, DISK.len / 2 - DISK.len * 0.27);
+    floppy.add(label);
+  }
+  floppy.position.set(SLOT.x, SLOT.y, DISK_IN);
+  macGroup.add(floppy);
+
+  // an invisible pad over the slot, so there is something to click
+  const slotPad = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.6, 0.085),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  slotPad.position.set(SLOT.x, SLOT.y - 0.008, SLOT.front + 0.016);
+  macGroup.add(slotPad);
+
+  let floppyOut = false;
+  let floppyT = 0;   // 0 = inside, 1 = ejected
+  function toggleFloppy() {
+    floppyOut = !floppyOut;
+    ejectSound(floppyOut);
+  }
+  registerInteractable(slotPad, toggleFloppy);
+  registerInteractable(floppy, toggleFloppy);
 
   // ---------- CRT canvas texture ----------
   // Everything on the CRT is drawn in a logical 512×384 space (4:3, like the
@@ -322,7 +390,7 @@ export function mountMac(container, options = {}) {
     if (found) {
       found.material = screenMat;
       screenMesh = found;
-      registerInteractable(found, clickScreen, screenTarget);
+      registerInteractable(found, clickScreen, screenTarget, true);
     }
     // The model's bounding box includes the mouse and its cable, so the Mac
     // itself sits left of the origin. Orbit and zoom around the middle of the
@@ -1046,12 +1114,14 @@ export function mountMac(container, options = {}) {
     let best = null, bestDist = Infinity;
     for (const it of interactables) {
       const hits = raycaster.intersectObject(it.object, true);
-      // With a free camera you can get behind the Mac: only count hits on the
-      // side of the glass that faces out the front (+z).
-      if (hits.length && hits[0].face) {
+      // With a free camera you can get behind the Mac. The screen only counts
+      // hits on the side of the glass that faces out the front (+z); everything
+      // else only counts when the click comes from in front.
+      if (hits.length && it.glassOnly && hits[0].face) {
         const n = hits[0].face.normal.clone().transformDirection(hits[0].object.matrixWorld);
         if (n.z < 0.2) continue;
       }
+      if (hits.length && !it.glassOnly && raycaster.ray.direction.z > -0.1) continue;
       if (hits.length && hits[0].distance < bestDist) {
         bestDist = hits[0].distance;
         best = { onClick: it.onClick, isActive: it.isActive, hit: hits[0] };
@@ -1208,6 +1278,16 @@ export function mountMac(container, options = {}) {
         k.press = want ? Math.min(1, k.press + step) : Math.max(0, k.press - step);
         k.node.position.copy(k.rest).addScaledVector(k.travel, k.press);
       }
+    }
+
+    const floppyWant = floppyOut ? 1 : 0;
+    if (floppyT !== floppyWant) {
+      const step = dt / (floppyOut ? 0.32 : 0.4);
+      floppyT = floppyOut ? Math.min(1, floppyT + step) : Math.max(0, floppyT - step);
+      // out: springs past its stop and settles back; in: a plain push
+      const c1 = 1.70158, c3 = c1 + 1, u = floppyT - 1;
+      const eased = floppyOut ? 1 + c3 * u * u * u + c1 * u * u : floppyT * floppyT * (3 - 2 * floppyT);
+      floppy.position.z = DISK_IN + DISK_TRAVEL * eased;
     }
 
     if (mouseButton) {
