@@ -83,12 +83,13 @@ export function mountMac(container, options = {}) {
     }
     box.textContent = [`level ${retry} · ${stage} · ${Math.round(performance.now() - t0)}ms`, health, ...log, navigator.userAgent].filter(Boolean).join('\n');
   };
-  window.addEventListener('error', (e) => {
+  function onPageError(e) {
     const line = `error: ${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})`;
     if (log.length < 12 && !log.includes(line)) log.push(line);
     forceDebug = true;
     showDebug();
-  });
+  }
+  window.addEventListener('error', onPageError);
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ antialias: retry === 0, alpha: true });
@@ -134,6 +135,7 @@ export function mountMac(container, options = {}) {
     if (losses === 1) { firstLossAt = Math.round(performance.now() - t0); log.push(line); console.warn('[mac]', line); }
     else log[lossLine] = line;
     if (losses === 1) lossLine = log.length - 1;
+    if (losses === 1 && retry === 0) probeBrowser();
     showDebug();
     if (losses === 1) {
       lostTimer = setTimeout(stepDown, 1200);        // called off if the context comes back and stays
@@ -141,6 +143,32 @@ export function mountMac(container, options = {}) {
       stepping = true;                               // from here nothing cancels the step down,
       clearTimeout(lostTimer);                       // however many more losses arrive meanwhile
       setTimeout(stepDown, 250);
+    }
+  }
+  // When the first context is lost, open a second, tiny one that draws nothing
+  // but a cleared pixel and see whether it survives. If it does, something
+  // this scene does is the trigger; if it is taken away too, the browser is
+  // refusing 3D on this page whatever is drawn.
+  function probeBrowser() {
+    try {
+      const c = document.createElement('canvas');
+      c.width = c.height = 4;
+      const gl = c.getContext('webgl2') || c.getContext('webgl');
+      if (!gl) { log.push('probe: could not get a context at all'); return; }
+      const born = performance.now();
+      let lostAt = 0;
+      c.addEventListener('webglcontextlost', () => { if (!lostAt) lostAt = Math.round(performance.now() - born); });
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      setTimeout(() => {
+        log.push(lostAt ? `probe: an empty context was lost too, after ${lostAt}ms` : 'probe: an empty context survived 2s');
+        log.push(`page: ${document.visibilityState}, ${window.innerWidth}x${window.innerHeight}, history ${history.length}`);
+        const ext = gl.getExtension('WEBGL_lose_context');
+        if (ext && !gl.isContextLost()) ext.loseContext();
+        showDebug();
+      }, 2000);
+    } catch (err) {
+      log.push(`probe failed: ${err.message}`);
     }
   }
   function onContextRestored() {
@@ -1681,6 +1709,7 @@ export function mountMac(container, options = {}) {
     window.removeEventListener('keydown', onKeyDown);
     window.removeEventListener('keyup', onKeyUp);
     window.removeEventListener('blur', releaseAllKeys);
+    window.removeEventListener('error', onPageError);   // otherwise this whole scene, context included, can never be freed
     controls.dispose();
     pmrem.dispose();
     // Stop listening first, then hand the context back for good, so this
