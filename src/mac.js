@@ -66,6 +66,7 @@ export function mountMac(container, options = {}) {
   // A running record of how far each attempt got, for working out why a
   // browser gave up. Open the page with ?debug to see it on screen.
   const log = options._log || [];
+  if (log.length > 14) log.splice(1, log.length - 14);   // keep the gpu line and the latest attempts
   const t0 = performance.now();
   let stage = 'starting';
   const note = (s) => { stage = s; };
@@ -105,18 +106,28 @@ export function mountMac(container, options = {}) {
   // moment to recover by itself, a second loss moves on to the next lighter
   // level, and running out of levels stops the 3D view with an explanation.
   function stepDown() {
-    if (tornDown || givenUp) return;
+    if (tornDown) return;
     if (retry < MAX_RETRIES) {
       teardown();
       replacement = mountMac(container, { ...options, _retry: retry + 1, _log: log });
-    } else {
-      givenUp = true;
-      cancelAnimationFrame(raf);
-      showProblem("Your browser keeps shutting off 3D graphics for this page. That usually means another app is using the graphics card heavily (a 3D editor, video editor or game). Close it and refresh to bring the Macintosh back.");
-      showDebug();
+      return;
+    }
+    // Out of lighter levels. Let go of the context completely (a dead canvas
+    // that keeps asking for its context back only adds to the pressure), say
+    // what is going on, and quietly try again every so often: when the other
+    // app lets go of the graphics card, the Macintosh comes back by itself.
+    givenUp = true;
+    teardown();
+    showProblem("Your browser keeps shutting off 3D graphics for this page. That usually means another app is using the graphics card heavily (a 3D editor, video editor or game). The Macintosh will come back on its own once it can.");
+    showDebug();
+    const tries = options._revivals || 0;
+    if (tries < 40 && !destroyed) {
+      reviveTimer = setTimeout(() => {
+        replacement = mountMac(container, { ...options, _retry: 2, _log: log, _revivals: tries + 1 });
+      }, Math.min(30000, 6000 + tries * 3000));
     }
   }
-  renderer.domElement.addEventListener('webglcontextlost', (e) => {
+  function onContextLost(e) {
     e.preventDefault();
     losses++;
     const line = `level ${retry}: context lost x${losses}, first ${losses === 1 ? Math.round(performance.now() - t0) : firstLossAt}ms in, at "${stage}"${e.statusMessage ? ` (${e.statusMessage})` : ''}`;
@@ -131,12 +142,28 @@ export function mountMac(container, options = {}) {
       clearTimeout(lostTimer);                       // however many more losses arrive meanwhile
       setTimeout(stepDown, 250);
     }
-  });
-  renderer.domElement.addEventListener('webglcontextrestored', () => {
+  }
+  function onContextRestored() {
     console.warn('[mac] WebGL context restored');
     if (!stepping) clearTimeout(lostTimer);   // a single blip: carry on at this level
     lastScreenKey = '';   // repaint the CRT
-  });
+  }
+  renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+  renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
+  let reviveTimer = 0;
+  let destroyed = false;
+  // A rebuilt scene that has held on to its context for a few seconds is
+  // healthy again: take the warning down.
+  if (retry > 0) {
+    setTimeout(() => {
+      if (tornDown || losses > 0) return;
+      const hint = document.getElementById('hint');
+      if (hint && hint.classList.contains('problem')) {
+        hint.classList.remove('problem');
+        hint.textContent = 'Click an icon on the screen';
+      }
+    }, 4000);
+  }
   let firstLossAt = 0;
   let lossLine = -1;
   let stepping = false;
@@ -1655,13 +1682,20 @@ export function mountMac(container, options = {}) {
     window.removeEventListener('keyup', onKeyUp);
     window.removeEventListener('blur', releaseAllKeys);
     controls.dispose();
-    renderer.dispose();
     pmrem.dispose();
+    // Stop listening first, then hand the context back for good, so this
+    // canvas doesn't go on losing and regaining it after it has been replaced.
+    renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
+    renderer.dispose();
+    try { renderer.forceContextLoss(); } catch { /* already gone */ }
     if (renderer.domElement.parentNode === container) container.removeChild(renderer.domElement);
   }
 
   return {
     destroy() {
+      destroyed = true;
+      clearTimeout(reviveTimer);
       if (replacement) replacement.destroy();
       teardown();
     },
