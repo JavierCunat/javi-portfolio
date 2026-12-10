@@ -90,9 +90,14 @@ export function mountMac(container, options = {}) {
     showDebug();
   }
   window.addEventListener('error', onPageError);
+  // Our own canvas, with our context listeners attached before three.js adds
+  // its own, so that we get to decide whether a lost context is asked back.
+  const glCanvas = document.createElement('canvas');
+  glCanvas.addEventListener('webglcontextlost', onContextLost, true);
+  glCanvas.addEventListener('webglcontextrestored', onContextRestored, true);
   let renderer;
   try {
-    renderer = new THREE.WebGLRenderer({ antialias: retry === 0, alpha: true });
+    renderer = new THREE.WebGLRenderer({ canvas: glCanvas, antialias: retry === 0, alpha: true });
   } catch (err) {
     console.error('[mac] WebGL failed to start:', err);
     showProblem("The 3D Macintosh couldn't start in this browser. Try refreshing, or use the menu above.");
@@ -102,47 +107,55 @@ export function mountMac(container, options = {}) {
   let losses = 0;           // how many times this attempt has had its context taken away
   let givenUp = false;
   let replacement = null;   // the rebuilt scene, once this one has been given up on
-  // Safari can hand the context straight back and then take it away again, over
-  // and over, so a restore doesn't mean the trouble is over: one loss gets a
-  // moment to recover by itself, a second loss moves on to the next lighter
-  // level, and running out of levels stops the 3D view with an explanation.
-  function stepDown() {
+  // Safari can hand a context straight back and then take it away again,
+  // hundreds of times a second, and every context a page asks for adds to
+  // whatever made it take the first one. So this is deliberately gentle:
+  //   - one loss may come back by itself (three.js asks for it);
+  //   - a second loss is final for this canvas: it is NOT asked back, and
+  //     after a pause one lighter scene is tried on a fresh canvas;
+  //   - out of levels, say so, and try again only a few times, far apart.
+  const made = (options._made || 0) + 1;   // contexts this page has asked for so far
+  const MAX_CONTEXTS = 10;                 // WebKit starts evicting at 16
+  const isSafari = /Safari\//.test(navigator.userAgent) && !/Chrom(e|ium)\//.test(navigator.userAgent);
+  function abandon() {
     if (tornDown) return;
-    if (retry < MAX_RETRIES) {
-      teardown();
-      replacement = mountMac(container, { ...options, _retry: retry + 1, _log: log });
-      return;
-    }
-    // Out of lighter levels. Let go of the context completely (a dead canvas
-    // that keeps asking for its context back only adds to the pressure), say
-    // what is going on, and quietly try again every so often: when the other
-    // app lets go of the graphics card, the Macintosh comes back by itself.
-    givenUp = true;
+    stepping = true;
     teardown();
-    showProblem("Your browser keeps shutting off 3D graphics for this page. That usually means another app is using the graphics card heavily (a 3D editor, video editor or game). The Macintosh will come back on its own once it can.");
+    if (destroyed) return;
+    const next = (level, extra, delay) => {
+      reviveTimer = setTimeout(() => {
+        if (destroyed) return;
+        replacement = mountMac(container, { ...options, ...extra, _retry: level, _log: log, _made: made });
+      }, delay);
+    };
+    if (retry < MAX_RETRIES) { next(retry + 1, {}, [700, 1800, 4000][retry]); return; }
+    givenUp = true;
+    showProblem(isSafari
+      ? "Safari has switched off 3D graphics for this page. Quitting Safari completely (\u2318Q) and opening it again usually brings the Macintosh back."
+      : "Your browser has switched off 3D graphics for this page. Quitting the browser completely and opening it again usually brings the Macintosh back.");
     showDebug();
     const tries = options._revivals || 0;
-    if (tries < 40 && !destroyed) {
-      reviveTimer = setTimeout(() => {
-        replacement = mountMac(container, { ...options, _retry: 2, _log: log, _revivals: tries + 1 });
-      }, Math.min(30000, 6000 + tries * 3000));
-    }
+    if (made + 2 <= MAX_CONTEXTS) next(2, { _revivals: tries + 1 }, [15000, 30000, 60000][Math.min(tries, 2)]);
   }
   function onContextLost(e) {
-    e.preventDefault();
+    if (tornDown || stepping || losses >= 1) {
+      // Final: keep three.js from asking for this context back.
+      e.stopImmediatePropagation();
+      if (tornDown) return;
+    }
     losses++;
     const line = `level ${retry}: context lost x${losses}, first ${losses === 1 ? Math.round(performance.now() - t0) : firstLossAt}ms in, at "${stage}"${e.statusMessage ? ` (${e.statusMessage})` : ''}`;
     if (losses === 1) { firstLossAt = Math.round(performance.now() - t0); log.push(line); console.warn('[mac]', line); }
     else log[lossLine] = line;
     if (losses === 1) lossLine = log.length - 1;
-    if (losses === 1 && retry === 0) probeBrowser();
+    if (losses === 1 && made === 1) probeBrowser();
     showDebug();
     if (losses === 1) {
-      lostTimer = setTimeout(stepDown, 1200);        // called off if the context comes back and stays
+      lostTimer = setTimeout(abandon, 1500);         // called off if the context comes back and stays
     } else if (!stepping) {
-      stepping = true;                               // from here nothing cancels the step down,
-      clearTimeout(lostTimer);                       // however many more losses arrive meanwhile
-      setTimeout(stepDown, 250);
+      stepping = true;
+      clearTimeout(lostTimer);
+      setTimeout(abandon, 0);
     }
   }
   // When the first context is lost, open a second, tiny one that draws nothing
@@ -171,13 +184,22 @@ export function mountMac(container, options = {}) {
       log.push(`probe failed: ${err.message}`);
     }
   }
-  function onContextRestored() {
+  function onContextRestored(e) {
+    if (tornDown || stepping) {
+      // A canvas we have finished with got its context back anyway: don't
+      // let three.js set it up again, and hand it straight back.
+      e.stopImmediatePropagation();
+      try {
+        const gl = glCanvas.getContext('webgl2') || glCanvas.getContext('webgl');
+        const ext = gl && gl.getExtension('WEBGL_lose_context');
+        if (ext && !gl.isContextLost()) ext.loseContext();
+      } catch { /* nothing to hand back */ }
+      return;
+    }
     console.warn('[mac] WebGL context restored');
-    if (!stepping) clearTimeout(lostTimer);   // a single blip: carry on at this level
-    lastScreenKey = '';   // repaint the CRT
+    clearTimeout(lostTimer);   // a single blip: carry on at this level
+    lastScreenKey = '';        // repaint the CRT
   }
-  renderer.domElement.addEventListener('webglcontextlost', onContextLost);
-  renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
   let reviveTimer = 0;
   let destroyed = false;
   // A rebuilt scene that has held on to its context for a few seconds is
@@ -1711,13 +1733,17 @@ export function mountMac(container, options = {}) {
     window.removeEventListener('blur', releaseAllKeys);
     window.removeEventListener('error', onPageError);   // otherwise this whole scene, context included, can never be freed
     controls.dispose();
-    pmrem.dispose();
-    // Stop listening first, then hand the context back for good, so this
-    // canvas doesn't go on losing and regaining it after it has been replaced.
-    renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
-    renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
-    renderer.dispose();
-    try { renderer.forceContextLoss(); } catch { /* already gone */ }
+    // Our two context listeners stay on the canvas on purpose: from now on
+    // they refuse any attempt to bring this context back.
+    const gl = renderer.getContext();
+    if (losses === 0 && !gl.isContextLost()) {
+      // A healthy context: free what it holds and hand it back for good.
+      pmrem.dispose();
+      renderer.dispose();
+      try { renderer.forceContextLoss(); } catch { /* already gone */ }
+    }
+    // A context that has been lost holds nothing to free (and deleting
+    // objects from before a loss only makes the browser log errors).
     if (renderer.domElement.parentNode === container) container.removeChild(renderer.domElement);
   }
 
