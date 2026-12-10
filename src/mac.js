@@ -634,8 +634,13 @@ export function mountMac(container, options = {}) {
     "*javi's Macintosh",
     'javiercunat.com',
     '',
-    'Macintosh 128K model by Daz',
-    'on Sketchfab, CC BY-NC 4.0',
+    'Apple Macintosh 128K (M0001)',
+    'January 1984',
+    '68000 at 8 MHz, 128K memory',
+    '9-inch screen, 400K disk',
+    '',
+    '3D model by Daz on Sketchfab',
+    'CC BY-NC 4.0',
   ];
   const BAR_H = 32, ITEM_H = 21, DIVIDER_H = 9;
   const MENU_FONT = `bold 15px ${FONT}`;
