@@ -2,12 +2,14 @@
 // United States, a dotted route, and a plane that flies it one stop at a time.
 
 const STOPS = [
-  { name: 'Miami',    lon: -80.2,  lat: 25.8, label: 'right', when: '',
-    text: "grew up here. started cryptokids, a service project that's donated $20k+ in tech and taught cs to low-income students, incarcerated individuals, and individuals impacted by homelessness." },
+  { name: 'Miami',    lon: -80.2,  lat: 25.8, label: 'right', when: "'11 – '23",
+    text: "immigrated from spain with my mom at 6. grew up trying to hack networks and learn cybersecurity. built a service project that's donated $20k+ to low-income students who, like me, struggled to find resources." },
   { name: 'New York', lon: -74.0,  lat: 40.7, label: 'left', when: "'23 – '24",
-    text: 'two summers at amazon ads. built the adgraph pipeline that ingests advertiser-brand mappings, then a glue job pipeline for 100k seller-brand mappings.' },
+    text: 'two summers at amazon ads, building graph databases to store advertiser mappings, before AI-driven development.' },
+  { name: 'Seattle',  lon: -122.3, lat: 47.6, label: 'right', when: "'25",
+    text: 'another summer on ads: AI-generated sponsored brand ads (the ones that show up when you search for a product on amazon), on a service handling over 400k TPS.' },
   { name: 'SF',       lon: -122.4, lat: 37.8, label: 'right', when: "'24 – now",
-    text: 'cs at stanford. a summer at salesforce on a networking policy hydration tool, and now wrapping up at aws on instant access to EBS snapshots.' },
+    text: 'got into stanford. a summer at salesforce tower building networking services, and time at aws during school. now building the future.' },
 ];
 
 // A rough outline of the lower 48, clockwise from the north-west corner.
