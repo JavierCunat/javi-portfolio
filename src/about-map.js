@@ -3,13 +3,13 @@
 
 const STOPS = [
   { name: 'Miami',    lon: -80.2,  lat: 25.8, label: 'right', when: "'11 – '23",
-    text: "immigrated from spain with my mom at 6. grew up trying to hack networks and learn cybersecurity. built a service project that's donated $20k+ to low-income students who, like me, struggled to find resources." },
+    text: "immigrated from spain with my mom at 6. grew up trying to hack networks and learn cybersecurity. built a service project that's donated $20k+ to low-income students who grew up without many resources, like i did." },
   { name: 'New York', lon: -74.0,  lat: 40.7, label: 'left', when: "'23 – '24",
     text: 'two summers at amazon ads, building graph databases to store advertiser mappings, before AI-driven development.' },
   { name: 'Seattle',  lon: -122.3, lat: 47.6, label: 'right', when: "'25",
-    text: 'another summer on ads: AI-generated sponsored brand ads (the ones that show up when you search for a product on amazon), on a service handling over 400k TPS.' },
+    text: 'another summer on ads: AIGC sponsored brand ads (the ones that show up when you search for a product on amazon), on a service handling over 400k TPS.' },
   { name: 'SF',       lon: -122.4, lat: 37.8, label: 'right', when: "'24 – now",
-    text: 'got into stanford. a summer at salesforce tower building networking services, and time at aws during school. now building the future.' },
+    text: 'got into stanford. a summer at salesforce tower building networking services, and time at aws during school. now building what i find valuable.' },
 ];
 
 // A rough outline of the lower 48, clockwise from the north-west corner.
