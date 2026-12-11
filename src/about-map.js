@@ -1,14 +1,79 @@
 // The About page: a little Macintosh "Map" program. A 1-bit map of the
 // United States, a dotted route, and a plane that flies it one stop at a time.
 
+// Little landmarks, one per stop, in the same fat pixels as the map.
+const PALM = [
+  '...##.##...',
+  '.##.###.##.',
+  '#..#####..#',
+  '..#.###.#..',
+  '.#..#.#..#.',
+  '.#...#...#.',
+  '.....#.....',
+  '.....#.....',
+  '....#......',
+  '....#......',
+  '....#......',
+  '...##......',
+  '..####.....',
+];
+const LIBERTY = [
+  '.#.........',
+  '###........',
+  '.#...#.#.#.',
+  '.#....###..',
+  '.#....###..',
+  '.##...###..',
+  '..#######..',
+  '...######..',
+  '....####.#.',
+  '....#####..',
+  '....####...',
+  '....####...',
+  '...######..',
+  '...######..',
+  '..########.',
+  '.##########',
+  '.##########',
+];
+const NEEDLE = [
+  '....#....',
+  '....#....',
+  '....#....',
+  '...###...',
+  '.#######.',
+  '#########',
+  '.#######.',
+  '...###...',
+  '....#....',
+  '....#....',
+  '....#....',
+  '...#.#...',
+  '...#.#...',
+  '..#...#..',
+  '..#...#..',
+  '.##...##.',
+];
+const BRIDGE = [
+  '...#.........#...',
+  '...#.........#...',
+  '..###.......###..',
+  '.#.#.#.....#.#.#.',
+  '#..#..#...#..#..#',
+  '...#...###...#...',
+  '#################',
+  '...#.........#...',
+  '...#.........#...',
+];
+
 const STOPS = [
-  { name: 'Miami',    lon: -80.2,  lat: 25.8, label: 'right', when: "'11 – '23",
+  { name: 'Miami', art: PALM, artBy: 'city',    lon: -80.2,  lat: 25.8, label: 'right', when: "'11 – '23",
     text: "immigrated from spain with my mom at 6. grew up trying to hack networks and learn cybersecurity. built a service project that's donated $20k+ to low-income students who grew up without many resources, like i did." },
-  { name: 'New York', lon: -74.0,  lat: 40.7, label: 'left', when: "'23 – '24",
+  { name: 'New York', art: LIBERTY, artBy: 'label', lon: -74.0,  lat: 40.7, label: 'left', when: "'23 – '24",
     text: 'two summers at amazon ads, building graph databases to store advertiser mappings, before AI-driven development.' },
-  { name: 'Seattle',  lon: -122.3, lat: 47.6, label: 'right', when: "'25",
+  { name: 'Seattle', art: NEEDLE, artBy: 'below',  lon: -122.3, lat: 47.6, label: 'right', when: "'25",
     text: 'another summer on ads: AIGC sponsored brand ads (the ones that show up when you search for a product on amazon), on a service handling over 400k TPS.' },
-  { name: 'SF',       lon: -122.4, lat: 37.8, label: 'right', when: "'24 – now",
+  { name: 'SF', art: BRIDGE, artBy: 'mid',       lon: -122.4, lat: 37.8, label: 'right', when: "'24 – now",
     text: 'got into stanford. a summer at salesforce tower building networking services, and time at aws during school. now building what i find valuable.' },
 ];
 
@@ -125,6 +190,17 @@ function paint() {
     dot(lx, ly, tw, th); dot(lx + 1, ly + 1, tw - 2, th - 2, on ? '#000' : '#fff');
     ctx.fillStyle = on ? '#fff' : '#000';
     ctx.fillText(s.name, (lx + 3) * scale, (ly + th / 2 + 0.5) * scale);
+
+    // its landmark, drawn double-size so it reads at a glance
+    const art = s.art, Z = 2, aw = art[0].length * Z, ah = art.length * Z;
+    let ax, ay;
+    if (s.artBy === 'city') { ax = x - 7 - aw; ay = y + 6 - ah; }                 // other side of the dot
+    else if (s.artBy === 'below') { ax = lx + 4; ay = ly + th + 3; }              // under the name tag
+    else { ax = s.label === 'left' ? lx - 5 - aw : lx + tw + 5; ay = ly + th - ah + (s.artBy === 'mid' ? Math.round((ah - th) / 2) : 0); }
+    for (const c of ['#fff', '#000']) art.forEach((row, r) => [...row].forEach((ch, q) => {
+      if (ch !== '#') return;
+      if (c === '#fff') dot(ax + q * Z - 1, ay + r * Z - 1, Z + 2, Z + 2, c); else dot(ax + q * Z, ay + r * Z, Z, Z);
+    }));
   });
 
   // the plane, while it is in the air
