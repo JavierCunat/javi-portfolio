@@ -227,7 +227,7 @@ canvas { display: block; touch-action: none; }
 .map-words { min-height: 6.6em; }
 .map-head { font: 700 17px/1.4 var(--sans); }
 .map-head #map-when { font-weight: 400; color: var(--mute); margin-left: 6px; }
-#map-text { font: 400 16px/1.5 var(--sans); margin-top: 4px; max-width: 56ch; }
+#map-text { font: 400 16px/1.5 var(--sans); margin-top: 4px; max-width: 70ch; }
 .map-buttons { display: flex; gap: 10px; flex: none; }
 .map-buttons .btn { min-width: 68px; border-radius: 8px; }
 .map-buttons .btn-default { box-shadow: 0 0 0 2px var(--paper), 0 0 0 4px var(--ink); }
