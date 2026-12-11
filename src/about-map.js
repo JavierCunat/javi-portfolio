@@ -3,11 +3,11 @@
 
 const STOPS = [
   { name: 'Miami',    lon: -80.2,  lat: 25.8, label: 'right', when: '',
-    text: 'grew up here. started cryptokids, teaching cs and donating tech.' },
+    text: "grew up here. started cryptokids, a service project that's donated $20k+ in tech and taught cs to low-income students, incarcerated individuals, and individuals impacted by homelessness." },
   { name: 'New York', lon: -74.0,  lat: 40.7, label: 'left', when: "'23 – '24",
-    text: 'two summers at amazon ads, building the adgraph pipelines.' },
+    text: 'two summers at amazon ads. built the adgraph pipeline that ingests advertiser-brand mappings, then a glue job pipeline for 100k seller-brand mappings.' },
   { name: 'SF',       lon: -122.4, lat: 37.8, label: 'right', when: "'24 – now",
-    text: 'cs at stanford. salesforce, then aws.' },
+    text: 'cs at stanford. a summer at salesforce on a networking policy hydration tool, and now wrapping up at aws on instant access to EBS snapshots.' },
 ];
 
 // A rough outline of the lower 48, clockwise from the north-west corner.
@@ -34,7 +34,6 @@ const ctx = canvas.getContext('2d');
 const cityEl = document.getElementById('map-city');
 const whenEl = document.getElementById('map-when');
 const textEl = document.getElementById('map-text');
-const countEl = document.getElementById('map-count');
 const backBtn = document.getElementById('map-back');
 const nextBtn = document.getElementById('map-next');
 
@@ -145,7 +144,6 @@ function caption() {
   cityEl.textContent = s.name === 'SF' ? 'San Francisco' : s.name;
   whenEl.textContent = s.when;
   textEl.textContent = s.text;
-  countEl.textContent = `${stop + 1} of ${STOPS.length}`;
   backBtn.disabled = stop === 0;
   nextBtn.textContent = stop === STOPS.length - 1 ? 'Again' : 'Next';
 }
