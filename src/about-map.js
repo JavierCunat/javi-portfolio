@@ -98,11 +98,11 @@ const STOPS = [
   { name: 'Miami', art: PALM, artBy: 'city',    lon: -80.2,  lat: 25.8, label: 'right', when: "'11 – '23",
     text: "my mom and i came here from spain when i was six. i spent most of my childhood trying to hack networks and teach myself cybersecurity, and later started a service project that's donated $20k+ to low-income students who grew up like i did." },
   { name: 'New York', art: LIBERTY, artBy: 'label', lon: -74.0,  lat: 40.7, label: 'left', when: "'23 – '24",
-    text: "then my mom moved to new york, so my first two amazon summers doubled as time with her. by day i built graph databases for advertiser data, and the rest of the time i was out exploring the city." },
+    text: "then my mom moved to new york, so my first two amazon summers doubled as time with her. that summer i built graph databases for advertiser data, and the rest of the time i was out exploring the city." },
   { name: 'Seattle', art: NEEDLE, artBy: 'below',  lon: -122.3, lat: 47.6, label: 'right', when: "'25",
     text: "amazon brought me back for a third summer, this time in seattle, on the AIGC ads you see when you search for a product. i lived at UW, scootered everywhere, and couldn't get over the nature." },
   { name: 'SF', art: BRIDGE, artBy: 'mid',       lon: -122.4, lat: 37.8, label: 'right', when: "'24 – now",
-    text: "in between, i got into stanford. since then it's been a summer at salesforce tower building networking services, a stint at aws during school, and now building what i find valuable." },
+    text: "in between, i got into stanford. since then it's been a summer at salesforce tower building networking services, full time at aws while in school, and now building what i find valuable." },
 ];
 
 // A rough outline of the lower 48, clockwise from the north-west corner.
