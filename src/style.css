@@ -79,6 +79,7 @@ canvas { display: block; touch-action: none; }
   transition: opacity 0.3s;
 }
 .hint.hidden { opacity: 0; }
+.hint:empty { display: none; }   /* only ever shown for a problem message */
 .hint.problem {
   bottom: 50%;
   transform: translate(-50%, 50%);

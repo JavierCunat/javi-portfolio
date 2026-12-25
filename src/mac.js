@@ -210,7 +210,8 @@ export function mountMac(container, options = {}) {
       const hint = document.getElementById('hint');
       if (hint && hint.classList.contains('problem')) {
         hint.classList.remove('problem');
-        hint.textContent = 'Click an icon on the screen';
+        hint.textContent = '';
+        hint.classList.add('hidden');
       }
     }, 4000);
   }
