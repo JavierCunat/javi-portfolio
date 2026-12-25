@@ -1016,6 +1016,7 @@ export function mountMac(container, options = {}) {
     ['email',     'javiercunnat@gmail.com',      'mailto:javiercunnat@gmail.com'],
     ['github',    'github.com/javiercunat',      'https://github.com/javiercunat'],
     ['linkedin',  'linkedin.com/in/javiercunat', 'https://linkedin.com/in/javiercunat'],
+    ['x',         '@javiercunyat',               'https://x.com/javiercunyat'],
     ['tiktok',    '@javiercunat',                'https://tiktok.com/@javiercunat'],
     ['instagram', '@javiercunat',                'https://instagram.com/javiercunat'],
   ];
