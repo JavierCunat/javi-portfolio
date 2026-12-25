@@ -25,10 +25,9 @@
     <span class="title" aria-hidden="true">Contact</span>
   </div>
   <div class="content">
-    <h1>let's talk.</h1>
+    <h1>contact</h1>
     <div class="email-row">
       <a href="mailto:javiercunnat@gmail.com" id="email">javiercunnat@gmail.com</a>
-      <button class="btn" type="button" id="copy-email">Copy email</button>
     </div>
 
     <h2>elsewhere</h2>
@@ -56,25 +55,9 @@
         </tr>
       </tbody>
     </table>
-
-    <p class="aside">based in palo alto. open to chats about software, AI,
-      and content creation.</p>
   </div>
 </main>
 
-
-<script>
-  const btn = document.getElementById('copy-email');
-  btn.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(document.getElementById('email').textContent);
-      btn.textContent = 'Copied';
-    } catch {
-      btn.textContent = 'Copy failed, select it instead';
-    }
-    setTimeout(() => { btn.textContent = 'Copy email'; }, 2000);
-  });
-</script>
 
 <script type="module" src="/src/click.js"></script>
 </body>

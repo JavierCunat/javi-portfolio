@@ -42,7 +42,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 22px;
+  /* the bar spans the page, but what's in it keeps to a centred column */
+  padding: 0 max(22px, calc((100% - 1040px) / 2));
   background: var(--desk);
   border-bottom: 1px solid rgba(0, 0, 0, 0.18);
   user-select: none;
