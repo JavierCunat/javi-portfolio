@@ -24,7 +24,7 @@ export function mountMac(container, options = {}) {
   const PROJECTS = options.projects || [
     { name: 'aws · 26',              desc: 'ebs snapshots, instant access',       logo: 'aws' },
     { name: 'salesforce · 26',       desc: 'networking policy hydration tool',    logo: 'salesforce' },
-    { name: 'amazon ads · 23-25',    desc: 'bedrock LLM tool, adgraph pipelines', logo: 'amazon' },
+    { name: 'amazon ads · 23-25',    desc: 'bedrock LLM agent, adgraph pipelines', logo: 'amazon' },
     { name: 'codepath · 25',         desc: 'android / kotlin TA',                 logo: 'codepath' },
     { name: 'proxi healthcare · 25', desc: 'referral SaaS, $3k MRR',              logo: 'proxi' },
     { name: 'cryptokids · 22-now',   desc: 'closing the digital divide',          logo: 'cryptokids' },
@@ -619,8 +619,8 @@ export function mountMac(container, options = {}) {
       ['Clear', null, never],
     ] },
     { title: 'View', items: [
-      ['by Name', () => { expSort = 'name'; openItem('projects'); }, null, () => expSort === 'name'],
-      ['by Date', () => { expSort = 'date'; openItem('projects'); }, null, () => expSort === 'date'],
+      ['by Name', () => { expSort = 'name'; }, null, () => expSort === 'name'],
+      ['by Date', () => { expSort = 'date'; }, null, () => expSort === 'date'],
     ] },
     { title: 'Special', items: [
       ['Clean Up',    closeWindow, windowUp],
@@ -1000,7 +1000,6 @@ export function mountMac(container, options = {}) {
       "*hi, i'm javi.",
       '',
       "i'm a cs student at stanford.",
-      'i grew up in miami.',
     ]);
     drawLines(ctx, x + 16, y + 12 + ph + 28, options.readme || [
       'most of what i build sits somewhere',
@@ -1008,7 +1007,7 @@ export function mountMac(container, options = {}) {
       'people actually use.',
       '',
       'the longer version is on the',
-      'about page, up in the menu.',
+      'about page.',
     ]);
   }
 
